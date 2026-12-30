@@ -1,0 +1,41 @@
+# Configuration
+
+All settings are environment variables (see `.env.sample`).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT`, `NODE_ENV`, `APP_BASE_URL` | 3000, development | Server basics |
+| `DATABASE_URL` | empty | `postgres://...` for Postgres; empty uses embedded PGlite (dev/test) |
+| `DATABASE_SSL` | false | Enable SSL for Postgres |
+| `PGLITE_DIR` | empty | Persist PGlite to a directory (empty = in-memory) |
+| `AUTH_MODE` | oidc | `oidc` or `demo` (local only) |
+| `DEMO_ROLE` | admin | `admin` or `viewer` in demo mode |
+| `SESSION_SECRET` | | Session signing secret |
+| `OKTA_ADMIN_GROUP` | | Okta group whose members are dashboard admins (looked up with the service app; adds the `okta.groups.read` scope). Alternative to a `roles` claim. |
+| `OKTA_API_KEY` | | Temporary API token used only by `npm run setup:okta`; not read by the app. |
+| `HASH_SECRET` | SESSION_SECRET | HMAC key for hashed user IDs. **Do not change after data is collected.** |
+| `OKTA_ORG_URL` | | e.g. `https://your-org.okta.com` |
+| `OKTA_CLIENT_ID`, `OKTA_PRIVATE_KEY(_PATH)`, `OKTA_PRIVATE_KEY_ID` | | Login OIDC app (private_key_jwt) |
+| `REDIRECT_URI`, `POST_LOGOUT_REDIRECT_URI` | derived | OIDC redirects |
+| `OKTA_SERVICE_CLIENT_ID`, `OKTA_SERVICE_PRIVATE_KEY(_PATH)`, `OKTA_SERVICE_PRIVATE_KEY_ID` | | Service app for the collector |
+| `OKTA_SERVICE_SCOPES` | logs/users/apps/authorizationServers read | Scopes requested |
+| `OKTA_SERVICE_AUTH` | auto | `private_key_jwt` or `none` (mock only) |
+| `OKTA_APPS` | empty | JSON `[{"name","id"}]` for per-app scopes |
+| `SCHEDULER_ENABLED` | true | In-process cron |
+| `COLLECT_CRON` | `15 * * * *` | Schedule |
+| `BACKFILL_DAYS` | 31 | Max 90 (System Log retention) |
+| `COLLECT_BUDGET_MS` | 240000 | Soft time budget per run (~45000 on serverless) |
+| `INVENTORY_ENABLED`, `INVENTORY_DEEP`, `INVENTORY_MAX_USERS` | true, false, 200000 | Inventory collection |
+| `CRON_SECRET` | | Bearer secret for `/api/cron/collect` |
+| `REQUEST_DELAY_MS` | 100 | Delay between paged Okta calls |
+| `CATALOG_EXTRA_PATH` | `./config/local/catalog.extra.json` | Local catalog extension |
+| `AMAU_EVENT_TYPES` | built-in list | Override aMAU event types (comma separated) |
+| `EVENT_MAP_PATH` | `./config/local/event-map.json` | Local event-type mapping override |
+
+## Local, git-ignored files
+
+`config/local/` is git-ignored. Use it for anything not suitable for a public repo, such as additional SKU definitions (`catalog.extra.json`) or event mappings. `docs/internal/` is likewise ignored.
+
+## Entitlements
+
+Declare purchased SKUs on `/entitlements` (admin): quantity, contract start date and term in months. For OCI, the contract start anchors the aMAU contract-year buckets. SKUs with no API signal accept manual usage values on the same page.

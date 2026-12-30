@@ -1,84 +1,53 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code when working in this repository.
+
+## Confidentiality rule (read first)
+
+This repository is public-facing. **Never put Okta-internal information in tracked files**: no prices, no content from Slack/Confluence/Drive/RFPIO, no internal assistant answers, no non-public packaging details. Internal notes live in `docs/internal/` and `config/local/` (both git-ignored). Only public sources (the public Product Subscription Reference Guide, public docs) may inform the tracked SKU catalog. Run `git status` and `git check-ignore docs/internal config/local dist` before any commit.
 
 ## Commands
 
 ```bash
-npm start          # Start production server
-npm run dev        # Start development server with nodemon (auto-restart on changes)
+npm run dev        # tsx watch src/server.ts
+npm run build      # tsc -> dist/
+npm start          # node dist/server.js
+npm run worker     # collector scheduler only (no web server)
+npm run migrate    # apply DB migrations
+npm run setup:okta # create Okta apps/groups/keys from a temporary API token, update .env
+npm run mock-okta  # synthetic Okta API on :4010
+npm run typecheck
+npm test           # node:test + PGlite, no external services needed
+docker compose up  # Postgres + mock Okta + app in demo mode (see docs/DEPLOYMENT.md)
 ```
 
-No test suite exists in this project.
+## Architecture (summary, details in docs/ARCHITECTURE.md)
 
-## Environment Setup
+TypeScript (CommonJS) Express app under `src/`:
 
-Copy the variables below into a `.env` file at the project root:
+- `config.ts` env parsing. `server.ts` / `worker.ts` / `scheduler.ts` entry points. `app.ts` routes.
+- `auth.ts` Okta OIDC (private_key_jwt) for dashboard users; `AUTH_MODE=demo` for local only (refused in production). Admin = `admin_access` in the `roles` claim.
+- `db/` Postgres via `pg` when `DATABASE_URL=postgres://...`, else embedded PGlite. Append-only migrations in `db/migrations.ts`.
+- `okta/client.ts` HTTP client (429/5xx retry, pagination) and service-app token provider (client_credentials + private_key_jwt).
+- `collectors/` `logs.ts` pure aggregation, `inventory.ts` users/apps/auth servers, `run.ts` resumable per-UTC-day collection with a time budget and DB lock.
+- `store/metrics.ts` persistence and the legacy dashboard JSON contract.
+- `catalog/catalog.ts` public SKU catalog (merged with git-ignored `config/local/catalog.extra.json`).
+- `usage/annual.ts` pure aMAU / projection engine; `usage/service.ts` per-SKU usage computation.
+- `public/` dashboard (`dashboard.html`), SKU usage (`skus.html`), configurator (`entitlements.html`), shared `app.css`/`common.js`.
+- `scripts/setup-okta.ts` one-off Okta provisioning (uses a temporary SSWS token; never print secrets).
+- `mock-okta/server.js` deterministic fake Okta for tests and demos.
 
-```
-OKTA_ORG_URL=https://your-domain.okta.com
-OKTA_API_TOKEN=your-api-token-here
-OKTA_CLIENT_ID=your-client-id
-OKTA_CLIENT_SECRET=your-client-secret
-APP_BASE_URL=http://localhost:3000
-REDIRECT_URI=http://localhost:3000/authorization-code/callback
-POST_LOGOUT_REDIRECT_URI=http://localhost:3000
-SESSION_SECRET=your-random-secret-key
-PORT=3000
-NODE_ENV=development
-OKTA_APPS=[{"name":"Salesforce","id":"0oa..."},{"name":"Office 365","id":"0oa..."}]
-CACHE_DURATION_HOURS=1
-```
+Key invariants:
+- Unique users are stored only as HMAC hashes (`HASH_SECRET`); never store Okta user IDs. Changing `HASH_SECRET` breaks historical distinct counts.
+- Collection is per UTC day and saved atomically; today is always re-collected.
+- Migrations are append-only. PGlite needs `db.exec()` for multi-statement scripts.
+- No test tenant exists; everything must work against the mock.
 
-`OKTA_APPS` is optional. When set, a dropdown appears in the dashboard allowing metrics to be scoped per application. `CACHE_DURATION_HOURS` defaults to `1` if unset.
+## Docs map
 
-**Role-based access:** The Refresh Data and Clear Cache actions require the user to have `admin_access` in the `roles` claim of their OIDC token. Add a custom `roles` claim to the Okta app's ID token/userinfo that returns the user's roles as a string or array. Users without `admin_access` see a read-only dashboard (no Refresh / Clear Cache buttons). Each entry needs a display `name` and an Okta application `id` (the `0oa...` client ID visible in the Okta Admin Console). Omitting this variable (or leaving it empty) shows only the "All Apps" scope.
+README.md, CHANGELOG.md, docs/ARCHITECTURE.md, docs/CONFIGURATION.md, docs/DEPLOYMENT.md, docs/METRICS.md, docs/TODO.md (open items and "verify on first real tenant" checklist).
 
-## Architecture
+## Conventions
 
-This is a single-file Node.js/Express application (`server.js`) that reads Okta System Logs via the Okta REST API and displays authentication analytics on a dashboard.
-
-**Authentication flow:** All routes are protected by Okta OIDC (`@okta/oidc-middleware`). Users must log in via Okta SSO before accessing the dashboard. The `requireAuth` middleware checks `req.userContext.userinfo`. The OIDC router is mounted before static files, so unauthenticated requests to any path are redirected to `/login`.
-
-**Data pipeline (server.js):**
-1. `POST /api/fetch-metrics` — returns immediately and triggers background processing
-2. `fetchLogsIncremental()` — paginates through 31 days of Okta System Logs (1000 entries/page), calling `processLogsBatch()` on each page as it arrives (streaming, not buffered)
-3. `processLogsBatch()` — classifies each log entry by `eventType` and `outcome`, updating in-memory `metrics` object (uses `Set` for unique counting of users/devices)
-4. `calculateFinalMetrics()` — converts the in-memory metrics into serializable chart data
-5. `saveCache()` — writes result to `./cache/metrics-cache.json` with a 1-hour TTL
-
-**Progress tracking:** A module-level `progressData` object holds processing state (pages fetched, logs processed, elapsed time). `GET /api/progress` exposes this; the frontend polls it every 2 seconds during active processing.
-
-**Frontend:** `public/dashboard.html` is a self-contained single-page app (inline CSS + JS, Chart.js from CDN). It calls the API endpoints directly and renders charts using Chart.js. `public/index.html` is the unauthenticated landing/marketing page; authenticated users are redirected away from `/` to `/dashboard`.
-
-**Key event types tracked in processLogsBatch:**
-- `user.session.start` — successful logins and unique users (All Apps scope only)
-- `user.authentication.sso` — successful logins and unique users (app-scoped only; covers both SP and IDP-initiated flows; `user.session.start` is used for All Apps because SSO events would inflate counts across apps)
-- `user.authentication.authenticate` / `user.mfa.*` — failed passwords, failed MFA, FastPass
-- `user.mfa.factor.activate` with reason `"User set up SIGNED_NONCE factor"` — FastPass enrollments
-- `system.email.delivery` — email delivery success/failure/dropped/bounced/spam/unsubscribed
-- FastPass detection uses `debugContext.debugData.behaviors` containing `"New Device=NEGATIVE"` or `"SIGNED_NONCE"`
-- Biometric detection uses `debugContext.debugData.keyTypeUsedForAuthentication === "USER_VERIFYING_BIO_OR_PIN"`
-
-**Cache:** One JSON file per scope: `./cache/metrics-all.json` for "All Apps", `./cache/metrics-app-{appId}.json` per application. Each file holds `{ metrics, logsProcessed, timestamp }`. The directory is auto-created on first write. Cache age is checked on every `GET /api/cached-metrics` call.
-
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/apps` | Return configured app list from `OKTA_APPS` |
-| GET | `/api/debug/app-targets` | Scan last 7 days of logs and return all `AppInstance` target IDs found (useful for finding the correct app IDs to put in `OKTA_APPS`) |
-| GET | `/api/cached-metrics?appId=` | Return cached metrics for scope (`all` or app ID) |
-| POST | `/api/fetch-metrics` | Trigger background log processing (`{ appId }` in body) |
-| GET | `/api/progress` | Poll processing progress |
-| POST | `/api/clear-cache` | Delete cache file (`{ appId }` in body) |
-| GET | `/api/userinfo` | Return logged-in user's name/email |
-| GET | `/dashboard` | Serve `public/dashboard.html` |
-| GET | `/logout` | Okta Single Logout (SLO) |
-
-## Key Configuration Constants (server.js)
-
-- `CACHE_DURATION` — derived from `CACHE_DURATION_HOURS` env var (defaults to 1 hour)
-- Date range for log fetch — hardcoded to 31 days back from `now` in `POST /api/fetch-metrics`
-- Request delay — `100ms` between paginated API calls (`sleep(100)`) to avoid rate limits
-- Rate limit retry — up to 5 retries with backoff based on `x-rate-limit-reset` header
+- Documentation in English. Keep responses concise. Do not commit unless asked.
+- Commit trailer: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
