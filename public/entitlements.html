@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Oktalytics - Entitlements</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="header"></div>
+  <div class="container">
+    <h1>Entitlements</h1>
+    <p class="sub">Declare the SKUs the customer has purchased and their quantities. Annual SKUs (Customer Identity aMAU, M2M tokens) need the contract start date from the Order Form: consumption is summed from that date over the term, and projected to the end of the term. Add one row per contract term; a renewal is a new row with the new start date.</p>
+
+    <div id="tabsBar"></div>
+    <div class="tab-panel" id="tab-ent">
+    <div id="readonly" class="banner info" style="display:none"><span class="tag">Read-only</span><span>You need the <code>admin_access</code> role to change entitlements.</span></div>
+    <div id="errors"></div>
+
+    <table>
+      <thead><tr><th style="width:34%">SKU</th><th class="num" style="width:14%">Quantity</th><th style="width:16%">Contract start</th><th class="num" style="width:9%">Months</th><th>Label / note</th><th style="width:60px"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="toolbar" style="margin-top:16px">
+      <button class="secondary" id="addBtn" onclick="addRow()">+ Add SKU</button>
+      <button id="saveBtn" onclick="save()">Save entitlements</button>
+      <span class="muted" id="hint"></span>
+    </div>
+
+    </div>
+    <div class="tab-panel" id="tab-manual" hidden>
+    <h2>Manual usage</h2>
+    <p class="sub">Some products cannot be measured from the Okta API (for example MFA enrolments, Privileged Access resource units, AI agent assignments). Enter the current value here, for example from an official usage report. The latest value is used on the SKU usage page.</p>
+    <div class="toolbar">
+      <div style="min-width:320px"><select id="mSku"></select></div>
+      <div style="width:160px"><input id="mVal" type="number" min="0" step="any" placeholder="Current usage"></div>
+      <div style="width:170px"><input id="mDay" type="date"></div>
+      <div style="width:240px"><input id="mNote" placeholder="Source / note (optional)"></div>
+      <button id="mBtn" onclick="saveManual()">Save value</button>
+    </div>
+    <table><thead><tr><th>SKU</th><th>Date</th><th class="num">Value</th><th>Note</th></tr></thead><tbody id="manualRows"></tbody></table>
+    </div>
+  </div>
+
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script>
+let catalog = [], rows = [], isAdmin = false;
+const annualIds = () => new Set(catalog.filter(s => s.period === 'annual').map(s => s.id));
+const FAMILY = { wic: 'Workforce', oci: 'Customer Identity', oig: 'Governance', o4aa: 'AI Agents', opa: 'Privileged Access', suite: 'Suites', platform: 'Platform' };
+
+function skuOptions(sel) {
+  const groups = {};
+  catalog.forEach(s => (groups[s.family] = groups[s.family] || []).push(s));
+  return Object.entries(groups).map(([f, list]) => `<optgroup label="${esc(FAMILY[f] || f)}">` +
+    list.map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('') + '</optgroup>').join('');
+}
+
+function renderRows() {
+  const annual = annualIds();
+  const dis = isAdmin ? '' : 'disabled';
+  document.getElementById('rows').innerHTML = rows.length ? rows.map((r, i) => `<tr>
+    <td><select ${dis} onchange="rows[${i}].sku_id=this.value;renderRows()">${skuOptions(r.sku_id)}</select></td>
+    <td><input ${dis} type="number" min="0" step="any" value="${esc(r.quantity)}" onchange="rows[${i}].quantity=this.value" class="num"></td>
+    <td><input ${dis} type="date" value="${esc(r.term_start || '')}" onchange="rows[${i}].term_start=this.value" ${annual.has(r.sku_id) ? '' : 'title="Optional for point-in-time SKUs"'}></td>
+    <td><input ${dis} type="number" min="1" max="60" value="${esc(r.term_months ?? 12)}" onchange="rows[${i}].term_months=this.value" class="num"></td>
+    <td><input ${dis} value="${esc(r.label || '')}" onchange="rows[${i}].label=this.value" placeholder="optional"></td>
+    <td><button class="secondary" ${dis} onclick="rows.splice(${i},1);renderRows()" aria-label="Remove row">✕</button></td></tr>`).join('')
+    : '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">No SKUs configured yet. Click “Add SKU”.</td></tr>';
+  document.getElementById('hint').textContent = rows.some(r => annualIds().has(r.sku_id) && !r.term_start) ? 'Annual SKUs need a contract start date.' : '';
+}
+
+function addRow() { rows.push({ sku_id: catalog[0].id, quantity: 0, term_start: '', term_months: 12, label: '' }); renderRows(); }
+
+async function save() {
+  const errs = [];
+  const annual = annualIds();
+  rows.forEach((r, i) => { if (annual.has(r.sku_id) && !r.term_start) errs.push(`Row ${i + 1}: annual SKUs need a contract start date`); });
+  document.getElementById('errors').innerHTML = errs.map(e => `<div class="banner warning"><span class="tag">Check</span><span>${esc(e)}</span></div>`).join('');
+  if (errs.length) return;
+  try {
+    const res = await api('/api/entitlements', { method: 'PUT', body: JSON.stringify({ entitlements: rows.map(r => ({ ...r, quantity: Number(r.quantity), term_months: Number(r.term_months || 12), term_start: r.term_start || null })) }) });
+    rows = res.entitlements; renderRows(); toast('Entitlements saved');
+  } catch (e) { document.getElementById('errors').innerHTML = `<div class="banner critical"><span class="tag">Error</span><span>${esc(e.message)}</span></div>`; }
+}
+
+async function loadManual() {
+  const r = await api('/api/manual-usage');
+  const name = id => (catalog.find(s => s.id === id) || {}).name || id;
+  document.getElementById('manualRows').innerHTML = r.items.length ? r.items.map(x => `<tr><td>${esc(name(x.sku_id))}</td><td>${esc(String(x.day).slice(0, 10))}</td><td class="num">${fmt(x.value)}</td><td class="muted">${esc(x.note || '')}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="muted" style="text-align:center;padding:20px">No manual values yet.</td></tr>';
+}
+
+async function saveManual() {
+  try {
+    await api('/api/manual-usage', { method: 'PUT', body: JSON.stringify({ sku_id: document.getElementById('mSku').value, value: document.getElementById('mVal').value, day: document.getElementById('mDay').value || undefined, note: document.getElementById('mNote').value }) });
+    toast('Value saved'); document.getElementById('mVal').value = ''; loadManual();
+  } catch (e) { toast(e.message); }
+}
+
+(async () => {
+  await renderHeader('/entitlements');
+  isAdmin = !!window.currentUser?.isAdmin;
+  catalog = (await api('/api/catalog')).skus;
+  rows = (await api('/api/entitlements')).entitlements;
+  document.getElementById('mSku').innerHTML = skuOptions();
+  if (!isAdmin) {
+    document.getElementById('readonly').style.display = '';
+    ['addBtn', 'saveBtn', 'mBtn'].forEach(id => document.getElementById(id).disabled = true);
+    ['mSku', 'mVal', 'mDay', 'mNote'].forEach(id => document.getElementById(id).disabled = true);
+  }
+  renderRows(); loadManual();
+  initTabs('tabsBar', [['ent', 'Entitlements'], ['manual', 'Manual usage']]);
+})().catch(e => { document.getElementById('errors').innerHTML = `<div class="banner critical"><span class="tag">Error</span><span>${esc(e.message)}</span></div>`; });
+</script>
+</body>
+</html>

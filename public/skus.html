@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Oktalytics - SKU usage</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/app.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+</head>
+<body>
+  <div id="header"></div>
+  <div class="container">
+    <h1>SKU usage</h1>
+    <p class="sub">Consumption against the purchased quantities you configured under Entitlements. Numbers are estimates built from your own Okta data and may differ from Okta's official activation reporting. Customer Identity (OCI) SKUs are measured as annual MAU over the contract year and projected to the end of the term. <a href="/entitlements">Entitlements</a></p>
+
+    <div id="tabsBar"></div>
+    <div class="toolbar">
+      <span class="muted" id="lastRun"></span>
+      <span style="flex:1"></span>
+      <button id="refreshBtn" style="display:none" onclick="refreshNow()">Collect now</button>
+    </div>
+
+    <div id="oci"><div class="skeleton"></div></div>
+    <div id="cards"></div>
+  </div>
+
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script>
+const FAMILIES = [['all', 'All'], ['oci', 'Customer Identity (OCI)'], ['wic', 'Workforce (WIC)'], ['oig', 'Governance (OIG)'], ['o4aa', 'AI Agents (O4AA)'], ['opa', 'Privileged Access (OPA)'], ['suite', 'Suites'], ['platform', 'Platform']];
+let data = null, family = 'all', charts = [];
+
+function badge(u) {
+  const map = { ok: ['ok', 'Within entitlement'], warning: ['warning', 'Attention'], over: ['over', 'Over entitlement'], nodata: ['neutral', 'No data'], unconfigured: ['neutral', 'Not configured'], info: ['neutral', 'Measured'] };
+  const [c, t] = map[u.status] || ['neutral', u.status];
+  return `<span class="badge ${c}">${t}</span>`;
+}
+const barColor = u => u.status === 'over' ? 'var(--bad)' : u.status === 'warning' ? 'var(--warn)' : 'var(--series-1)';
+const unitLabel = u => ({ users: 'users', amau: 'aMAU', tokens: 'tokens', connections: 'connections', resource_units: 'resource units', integrations: 'integrations', flows: 'flows', servers: 'servers' }[u] || u);
+
+function skuCard(u) {
+  const pct = u.pct === null ? 0 : Math.min(100, u.pct);
+  return `<div class="card">
+    <h3>${esc(u.sku.name)}</h3>
+    <div class="meta">${esc(unitLabel(u.sku.unit))} · ${u.sku.period === 'annual' ? 'annual' : 'point in time'} ${u.sku.quality === 'proxy' ? '<span class="badge proxy">estimate</span>' : ''}</div>
+    <div class="big">${fmt(u.current)} <small>/ ${u.quantity !== null ? fmt(u.quantity) : 'not set'}</small></div>
+    <div class="bar" role="img" aria-label="${fmtPct(u.pct)} of entitlement used"><span style="width:${pct}%;background:${barColor(u)}"></span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center">${badge(u)}<span class="muted">${u.pct !== null ? fmtPct(u.pct) + ' used' : ''}</span></div>
+    ${alertsHtml(u.alerts.filter(a => a.code !== 'PROXY'))}
+    <div class="basis">${esc(u.basis)}${u.asOf ? ' · as of ' + esc(u.asOf) : ''}</div>
+    <details><summary>How it is measured</summary><div class="basis">${esc(u.sku.measurement)}</div></details>
+  </div>`;
+}
+
+function ociPanel(u) {
+  const a = u.annual;
+  let html = `<h2>${esc(u.sku.name)}</h2>`;
+  html += alertsHtml(u.alerts.filter(x => x.code !== 'PROXY'));
+  html += `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:12px 0">
+    <div class="card"><div class="meta">Consumed so far</div><div class="big">${fmt(a.consumed)}</div><div class="basis">${fmtPct(a.consumedPct)} of ${fmt(a.quantity)} ${unitLabel(u.sku.unit)}</div></div>
+    <div class="card"><div class="meta">Average per month</div><div class="big">${fmt(a.avgMonthly)}</div><div class="basis">from complete months</div></div>
+    <div class="card"><div class="meta">Projected at term end</div><div class="big">${fmt(a.projectedEnd)}</div><div class="basis">${a.projectedPct !== null ? fmtPct(a.projectedPct) + ' of entitlement' : 'not enough data'}</div></div>
+    <div class="card"><div class="meta">Term</div><div class="big">${fmtPct(a.termProgressPct)}</div><div class="basis">${esc(a.termStart)} → ${esc(a.termEnd)}</div></div>
+  </div>`;
+  html += `<div class="card"><div class="chart-wrap"><canvas id="c-${u.sku.id}"></canvas></div>
+    <div class="legend"><span><i style="background:var(--series-1)"></i>Measured (cumulative)</span><span><i style="background:var(--series-1);opacity:.45"></i>Projected (cumulative)</span><span><i style="background:var(--bad)"></i>Entitlement</span></div></div>`;
+  html += `<table style="margin-top:14px"><thead><tr><th>Contract month</th><th>Period</th><th class="num">Measured</th><th class="num">Projected</th><th class="num">Data coverage</th></tr></thead><tbody>` +
+    a.buckets.map(b => `<tr class="${b.state === 'future' ? 'proj' : ''}"><td>${b.index + 1}</td><td>${esc(b.start)} → ${esc(b.end)}</td>
+      <td class="num">${b.value === null ? '—' : fmt(b.value)}${b.state === 'current' ? ' <span class="muted">(so far)</span>' : ''}</td>
+      <td class="num">${b.projected === null ? '—' : fmt(b.projected)}</td>
+      <td class="num">${b.state === 'future' ? '—' : (b.complete ? 'complete' : `${b.coveredDays}/${b.elapsedDays} days`)}</td></tr>`).join('') + '</tbody></table>';
+  html += `<div class="basis">${esc(u.basis)}</div>`;
+  return html;
+}
+
+function drawOci(u) {
+  const a = u.annual, el = document.getElementById('c-' + u.sku.id);
+  if (!el) return;
+  const labels = a.buckets.map(b => 'M' + (b.index + 1));
+  let cum = 0, cumP = 0; const measured = [], projected = [];
+  a.buckets.forEach((b, i) => {
+    if (b.state !== 'future' && b.coveredDays > 0) { cum += b.value || 0; measured.push(Math.round(cum)); } else measured.push(null);
+    cumP += b.projected || 0;
+    projected.push(a.projectedEnd === null ? null : Math.round(cumP));
+  });
+  // Projection line starts at the last measured point so the two series connect
+  const lastM = measured.reduce((l, v, i) => v !== null ? i : l, -1);
+  const proj = projected.map((v, i) => i >= lastM ? v : null);
+  const th = chartTheme(), c1 = th.s1, bad = th.bad, grid = th.grid, txt = th.text, surface = th.surface;
+  const L = n => Math.round(n).toLocaleString(I18n.locale());
+  charts.push(new Chart(el, {
+    type: 'line',
+    data: { labels, datasets: [
+      { label: T('Measured'), data: measured, borderColor: c1, backgroundColor: c1 + '22', fill: true, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, pointBackgroundColor: c1, pointBorderColor: surface, pointBorderWidth: 2, tension: 0.15 },
+      { label: T('Projected'), data: proj, borderColor: c1, backgroundColor: c1, borderWidth: 2, borderDash: [6, 4], pointRadius: 3, pointBackgroundColor: surface, pointBorderColor: c1, pointBorderWidth: 2, tension: 0 },
+      { label: T('Entitlement'), data: labels.map(() => a.quantity), borderColor: bad, borderWidth: 2, pointRadius: 0, pointHitRadius: 0 },
+    ] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { backgroundColor: surface, titleColor: th.text, bodyColor: th.text === '#666666' ? '#1d1d1f' : '#efefef', borderColor: grid, borderWidth: 1, padding: 10, callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y === null ? '—' : L(c.parsed.y)}` } } },
+      scales: { x: { grid: { color: grid }, ticks: { color: txt } }, y: { beginAtZero: true, grid: { color: grid }, ticks: { color: txt, callback: v => L(v) }, title: { display: true, text: T('Cumulative'), color: txt } } } },
+  }));
+}
+
+function render() {
+  charts.forEach(c => c.destroy()); charts = [];
+  const list = data.usage.filter(u => family === 'all' || u.sku.family === family);
+  const configured = list.filter(u => u.quantity !== null || u.current !== null);
+  const oci = configured.filter(u => u.annual);
+  document.getElementById('oci').innerHTML = oci.map(ociPanel).join('');
+  oci.forEach(drawOci);
+  const rest = configured.filter(u => !u.annual);
+  const unconf = list.filter(u => !configured.includes(u));
+  let html = '';
+  if (rest.length) html += `<h2>Usage vs entitlement</h2><div class="grid">${rest.map(skuCard).join('')}</div>`;
+  if (!configured.length) html += `<div class="empty">No SKUs configured${family !== 'all' ? ' for this product family' : ''} yet.<br><br><a href="/entitlements">Add your purchased SKUs and quantities</a> to see usage here.</div>`;
+  if (unconf.length) html += `<details style="margin-top:28px"><summary>${unconf.length} catalog SKU(s) not configured</summary><div class="basis" style="margin-top:8px">${unconf.map(u => esc(u.sku.name)).join(' · ')}</div></details>`;
+  document.getElementById('cards').innerHTML = html;
+}
+
+let showTab = null;
+function renderTabs() {
+  const present = new Set(data.usage.map(u => u.sku.family));
+  const tabs = FAMILIES.filter(([k]) => k === 'all' || present.has(k));
+  const bar = document.getElementById('tabsBar');
+  showTab = initTabs('tabsBar', tabs, id => { if (id !== family) { family = id; render(); } });
+}
+
+async function load() {
+  data = await api('/api/usage');
+  const r = data.lastRun;
+  document.getElementById('lastRun').textContent = r ? `Last collection: ${T(r.status)} · ${new Date(r.finished_at || r.started_at).toLocaleString(I18n.locale())}` : 'No collection has run yet';
+  family = (location.hash || '').slice(1) || 'all'; renderTabs(); render();
+}
+
+async function refreshNow() {
+  const b = document.getElementById('refreshBtn'); b.disabled = true; b.textContent = 'Collecting…';
+  try {
+    await api('/api/fetch-metrics', { method: 'POST', body: '{}' });
+    const t = setInterval(async () => {
+      const p = await api('/api/progress');
+      b.textContent = `Collecting… ${p.daysDone}/${p.daysTotal} days`;
+      if (!p.isProcessing) { clearInterval(t); b.disabled = false; b.textContent = 'Collect now'; toast(p.error ? 'Collection failed: ' + p.error : 'Collection finished'); load(); }
+    }, 2000);
+  } catch (e) { b.disabled = false; b.textContent = 'Collect now'; toast(e.message); }
+}
+
+window.addEventListener('themechange', () => data && render());
+window.addEventListener('langchange', () => data && render());
+(async () => {
+  await renderHeader('/skus');
+  if (window.currentUser?.isAdmin) document.getElementById('refreshBtn').style.display = '';
+  load().catch(e => { document.getElementById('cards').innerHTML = `<div class="banner critical"><span class="tag">Error</span><span>${esc(e.message)}</span></div>`; });
+})();
+</script>
+</body>
+</html>

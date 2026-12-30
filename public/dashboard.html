@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/theme.css">
+    <link rel="stylesheet" href="/app.css">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Okta Authentication Analytics - Authenticated Dashboard</title>
@@ -14,19 +17,19 @@
 
         body {
             font-family: 'Aeonik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            background: #ffffff;
+            background: var(--surface);
             min-height: 100vh;
-            color: #1d1d1f;
+            color: var(--text);
         }
 
         .header {
-            background: #ffffff;
-            border-bottom: 1px solid #e5e5e5;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
             padding: 20px 0;
             position: sticky;
             top: 0;
             z-index: 1000;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.04);
+            box-shadow: 0 2px 4px rgba(0,0,0,.06);
         }
 
         .header-content {
@@ -45,7 +48,7 @@
         .header-title {
             font-size: 24px;
             font-weight: 600;
-            color: #1d1d1f;
+            color: var(--text);
             letter-spacing: -0.5px;
         }
 
@@ -56,7 +59,7 @@
         }
 
         h1 {
-            color: #1d1d1f;
+            color: var(--text);
             text-align: center;
             margin-bottom: 16px;
             font-size: 56px;
@@ -67,7 +70,7 @@
 
         .subtitle {
             text-align: center;
-            color: #6e6e73;
+            color: var(--text-2);
             font-size: 21px;
             margin-bottom: 48px;
             font-weight: 400;
@@ -83,7 +86,7 @@
         }
 
         button {
-            background: #007dc1;
+            background: var(--brand);
             color: #ffffff;
             border: none;
             padding: 14px 32px;
@@ -96,7 +99,7 @@
         }
 
         button:hover:not(:disabled) {
-            background: #0062a3;
+            background: var(--brand-hover);
             transform: translateY(-1px);
             box-shadow: 0 4px 12px rgba(0, 125, 193, 0.3);
         }
@@ -111,21 +114,21 @@
         }
 
         .secondary-btn {
-            background: #ffffff;
-            color: #007dc1;
-            border: 2px solid #007dc1;
+            background: var(--surface);
+            color: var(--brand);
+            border: 2px solid var(--brand);
         }
 
         .secondary-btn:hover:not(:disabled) {
-            background: #f5f5f7;
-            border-color: #0062a3;
-            color: #0062a3;
+            background: var(--surface-2);
+            border-color: var(--brand-hover);
+            color: var(--brand-hover);
         }
 
         .app-selector {
-            background: #ffffff;
-            color: #1d1d1f;
-            border: 2px solid #e5e5e5;
+            background: var(--surface);
+            color: var(--text);
+            border: 2px solid var(--border);
             padding: 14px 20px;
             font-size: 17px;
             font-weight: 500;
@@ -134,7 +137,7 @@
             font-family: inherit;
             transition: all 0.2s ease;
             appearance: none;
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%236e6e73' d='M6 8L0 0h12z'/%3E%3C/svg%3E");
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23888' d='M6 8L0 0h12z'/%3E%3C/svg%3E");
             background-repeat: no-repeat;
             background-position: right 16px center;
             padding-right: 40px;
@@ -142,7 +145,7 @@
 
         .app-selector:focus {
             outline: none;
-            border-color: #007dc1;
+            border-color: var(--brand);
         }
 
         #appSelectorWrapper {
@@ -151,17 +154,17 @@
 
         .cache-info {
             text-align: center;
-            color: #1d1d1f;
+            color: var(--text);
             margin-bottom: 32px;
             padding: 16px 24px;
-            background: #f5f5f7;
+            background: var(--surface-2);
             border-radius: 12px;
-            border: 1px solid #e5e5e5;
+            border: 1px solid var(--border);
             font-size: 15px;
         }
 
         .cache-info a {
-            color: #007dc1;
+            color: var(--brand);
             text-decoration: none;
             font-weight: 500;
         }
@@ -172,16 +175,16 @@
 
         .progress-container {
             display: none;
-            background: #ffffff;
+            background: var(--surface);
             border-radius: 16px;
             padding: 32px;
             margin-bottom: 48px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-            border: 1px solid #e5e5e5;
+            border: 1px solid var(--border);
         }
 
         .progress-container h2 {
-            color: #1d1d1f;
+            color: var(--text);
             margin-bottom: 24px;
             font-size: 28px;
             font-weight: 600;
@@ -190,7 +193,7 @@
         .progress-bar {
             width: 100%;
             height: 8px;
-            background: #e5e5e5;
+            background: var(--border);
             border-radius: 4px;
             overflow: hidden;
             margin: 24px 0;
@@ -198,7 +201,7 @@
 
         .progress-fill {
             height: 100%;
-            background: #007dc1;
+            background: var(--brand);
             width: 0%;
             transition: width 0.3s ease;
         }
@@ -213,13 +216,13 @@
         .progress-stat {
             text-align: center;
             padding: 20px;
-            background: #f5f5f7;
+            background: var(--surface-2);
             border-radius: 12px;
         }
 
         .progress-stat-label {
             font-size: 13px;
-            color: #6e6e73;
+            color: var(--text-2);
             text-transform: uppercase;
             letter-spacing: 0.5px;
             font-weight: 500;
@@ -229,13 +232,13 @@
         .progress-stat-value {
             font-size: 32px;
             font-weight: 600;
-            color: #007dc1;
+            color: var(--brand);
         }
 
         .progress-container p {
             text-align: center;
             margin-top: 24px;
-            color: #6e6e73;
+            color: var(--text-2);
             font-size: 15px;
         }
 
@@ -247,11 +250,11 @@
         }
 
         .metric-card {
-            background: #ffffff;
+            background: var(--surface);
             border-radius: 16px;
             padding: 32px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-            border: 1px solid #e5e5e5;
+            border: 1px solid var(--border);
             text-align: center;
             transition: all 0.2s ease;
         }
@@ -262,7 +265,7 @@
         }
 
         .metric-card h3 {
-            color: #6e6e73;
+            color: var(--text-2);
             font-size: 15px;
             margin-bottom: 16px;
             text-transform: uppercase;
@@ -273,13 +276,13 @@
         .metric-card .value {
             font-size: 56px;
             font-weight: 600;
-            color: #1d1d1f;
+            color: var(--text);
             letter-spacing: -1px;
         }
 
         .metric-card .unit {
             font-size: 15px;
-            color: #6e6e73;
+            color: var(--text-2);
             margin-top: 8px;
             font-weight: 400;
         }
@@ -291,15 +294,15 @@
         }
 
         .chart-wrapper {
-            background: #ffffff;
+            background: var(--surface);
             border-radius: 16px;
             padding: 32px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-            border: 1px solid #e5e5e5;
+            border: 1px solid var(--border);
         }
 
         .chart-wrapper h2 {
-            color: #1d1d1f;
+            color: var(--text);
             margin-bottom: 24px;
             font-size: 24px;
             font-weight: 600;
@@ -312,7 +315,7 @@
 
         .info {
             text-align: center;
-            color: #6e6e73;
+            color: var(--text-2);
             margin-top: 48px;
             font-size: 15px;
             line-height: 1.6;
@@ -332,17 +335,17 @@
             justify-content: space-between;
             cursor: pointer;
             padding: 20px 0;
-            border-bottom: 2px solid #e5e5e5;
+            border-bottom: 2px solid var(--border);
             user-select: none;
             transition: border-color 0.2s ease;
         }
 
         .section-header:hover {
-            border-bottom-color: #007dc1;
+            border-bottom-color: var(--brand);
         }
 
         .section-header h2 {
-            color: #1d1d1f;
+            color: var(--text);
             font-size: 32px;
             font-weight: 600;
             letter-spacing: -0.5px;
@@ -351,7 +354,7 @@
 
         .section-chevron {
             background: none;
-            border: 2px solid #e5e5e5;
+            border: 2px solid var(--border);
             border-radius: 50%;
             width: 36px;
             height: 36px;
@@ -362,15 +365,15 @@
             transition: transform 0.25s ease, border-color 0.2s ease, color 0.2s ease;
             flex-shrink: 0;
             padding: 0;
-            color: #6e6e73;
+            color: var(--text-2);
             font-size: 20px;
             line-height: 1;
         }
 
         .section-chevron:hover:not(:disabled) {
-            border-color: #007dc1;
-            color: #007dc1;
-            background: #f0f7fc;
+            border-color: var(--brand);
+            color: var(--brand);
+            background: var(--info-bg);
             transform: none;
             box-shadow: none;
         }
@@ -420,24 +423,35 @@
                 font-size: 42px;
             }
         }
-    </style>
+    
+        .tab, .tab:hover:not(:disabled) { background: none; color: var(--text-2); border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 16px; font-size: 14px; transform: none; box-shadow: none; }
+        .tab:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+        .tab.active, .tab.active:hover:not(:disabled) { color: var(--info); border-bottom-color: var(--info); }
+        .icon-btn, .icon-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 6px 10px; font-size: 13px; font-weight: 500; transform: none; box-shadow: none; }
+        .header button.secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 6px 12px; font-size: 13px; }
+        .nav a { font-size: 14px; }
+        .header-content { gap: 24px; }
+        .lang-sel { width: auto; }
+        .section-header { display: none; }
+        #metricsContainer.show-all .section-header { display: flex; }
+        #metricsContainer.show-all .metrics-section { margin-bottom: 24px; }
+        .section-content { max-height: none !important; padding-top: 4px !important; overflow: visible; }
+        .tab-panel[hidden] { display: none; }
+        .metrics-section.tab-panel { margin-bottom: 0; }
+        .metric-card { text-align: left; padding: 22px 24px; }
+        .metric-card .value { font-size: 36px; }
+        h1 { font-size: 34px; letter-spacing: -.8px; }
+        .subtitle { font-size: 16px; margin-bottom: 28px; }
+        .container { padding: 32px 40px 80px; }
+        .controls { margin-bottom: 24px; gap: 10px; }
+        button { padding: 9px 18px; font-size: 14px; font-weight: 600; }
+        .app-selector { padding: 9px 36px 9px 14px; font-size: 14px; }
+        .header { padding: 16px 0; }
+        .header-title { font-size: 22px; }
+</style>
 </head>
 <body>
-    <div class="header">
-        <div class="header-content">
-            <img src="https://www.okta.com/sites/default/files/Okta_Logo_BrightBlue_Medium.png" alt="Okta" class="logo">
-            <span class="header-title">Authentication Analytics</span>
-            <div style="margin-left: auto; display: flex; align-items: center; gap: 20px;">
-                <div id="userInfo" style="display: flex; align-items: center; gap: 12px;">
-                    <div style="text-align: right;">
-                        <div id="userName" style="font-weight: 600; color: #1d1d1f; font-size: 15px;">Loading...</div>
-                        <div id="userEmail" style="font-size: 13px; color: #6e6e73;"></div>
-                    </div>
-                    <button onclick="logout()" class="secondary-btn" style="padding: 8px 20px; font-size: 14px;">Logout</button>
-                </div>
-            </div>
-        </div>
-    </div>
+    <div id="header"></div>
 
     <div class="container">
         <h1>Monitor Your Identity Health</h1>
@@ -452,9 +466,8 @@
                 </select>
             </span>
             <button id="fetchBtn" onclick="fetchMetrics()" style="display:none">Refresh Data</button>
-            <button id="clearCacheBtn" class="secondary-btn" onclick="clearCache()" style="display:none">Clear Cache</button>
-            <button class="secondary-btn" onclick="expandAll()">Expand All</button>
-            <button class="secondary-btn" onclick="foldAll()">Fold All</button>
+            <button id="clearCacheBtn" class="secondary-btn" onclick="clearCache()" style="display:none">Reset &amp; Re-collect</button>
+            <button class="secondary-btn" onclick="exportCsv()">Export CSV</button>
             <button class="secondary-btn" id="toggleChartsBtn" onclick="toggleCharts()">Hide Charts</button>
             <button id="periodDailyBtn" onclick="setPeriod('daily')">Daily</button>
             <button class="secondary-btn" id="periodMonthlyBtn" onclick="setPeriod('monthly')">Monthly</button>
@@ -483,6 +496,7 @@
         </div>
 
         <div id="metricsContainer" style="display: none;">
+            <div id="tabsBar"></div>
 
             <!-- Authentication Overview -->
             <div class="metrics-section">
@@ -727,6 +741,8 @@
         </div>
     </div>
 
+    <script src="/i18n.js"></script>
+    <script src="/common.js"></script>
     <script>
         let usersChart, mfaChart, authTimeChart, successfulLoginsChart, failedPasswordsChart, failedMFAChart;
         let loginAbandonmentsChart, fastPassEnrollmentsChart, fastPassUsersChart, fastPassDevicesChart, biometricUsersChart;
@@ -737,22 +753,52 @@
         let currentDailyData = null;
         const SECTIONS = ['auth', 'fastpass', 'biometric', 'email', 'm2m'];
 
-        const baseChartOptions = {
-            responsive: true,
-            maintainAspectRatio: true,
-            plugins: { legend: { display: false } },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    grid: { color: '#e5e5e5' },
-                    ticks: { color: '#6e6e73' }
+        let baseChartOptions = buildChartOptions();
+        function buildChartOptions() {
+            const th = chartTheme();
+            const dark = Theme.effective() === 'dark';
+            return {
+                responsive: true,
+                maintainAspectRatio: true,
+                interaction: { mode: 'index', intersect: false },
+                elements: { point: { radius: 2, hoverRadius: 5 }, line: { tension: 0.25, borderWidth: 2 } },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { backgroundColor: th.surface, titleColor: dark ? '#efefef' : '#1d1d1f', bodyColor: dark ? '#efefef' : '#1d1d1f', borderColor: th.grid, borderWidth: 1, padding: 10,
+                        callbacks: { label: c => `${c.dataset.label ? c.dataset.label + ': ' : ''}${c.parsed.y === null ? '—' : c.parsed.y.toLocaleString(I18n.locale(), { maximumFractionDigits: 2 })}` } }
                 },
-                x: {
-                    grid: { display: false },
-                    ticks: { color: '#6e6e73' }
+                scales: {
+                    y: { beginAtZero: true, grid: { color: th.grid }, ticks: { color: th.text, callback: v => v.toLocaleString(I18n.locale()) } },
+                    x: { grid: { display: false }, ticks: { color: th.text, maxRotation: 0, autoSkipPadding: 14 } }
                 }
-            }
-        };
+            };
+        }
+
+        const TAB_LABELS = [['all', 'All'], ['auth', 'Overview'], ['fastpass', 'FastPass'], ['biometric', 'Biometrics'], ['email', 'Email'], ['m2m', 'M2M tokens']];
+        let tabsReady = false;
+        function setupTabs() {
+            if (tabsReady) return; tabsReady = true;
+            document.querySelectorAll('.metrics-section').forEach((el, i) => { el.id = 'tab-' + SECTIONS[i]; el.classList.add('tab-panel'); });
+            initTabs('tabsBar', TAB_LABELS, id => {
+                document.getElementById('metricsContainer').classList.toggle('show-all', id === 'all');
+                setTimeout(() => Object.values(Chart.instances).forEach(c => c.resize()), 0);
+                if (id === 'all') document.querySelectorAll('.metrics-section').forEach(p => { p.hidden = false; });
+            });
+        }
+
+        function exportCsv() {
+            if (!currentDailyData || !currentDailyData.length) return;
+            const rows = currentPeriod === 'monthly' ? aggregateMonthly(currentDailyData) : currentDailyData;
+            const keys = Object.keys(rows[0]).filter(k => !k.startsWith('_'));
+            const csv = [keys.join(',')].concat(rows.map(r => keys.map(k => JSON.stringify(r[k] ?? '')).join(','))).join('\n');
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+            a.download = `oktalytics-${selectedAppId}-${currentPeriod}.csv`;
+            a.click(); URL.revokeObjectURL(a.href);
+        }
+
+        window.addEventListener('themechange', () => { if (currentDailyData) renderCharts(currentDailyData); });
+        window.addEventListener('langchange', () => { if (currentDailyData) renderCharts(currentDailyData); });
 
         function toggleSection(id) {
             const content = document.getElementById(`section-${id}-content`);
@@ -823,25 +869,11 @@
         }
 
         async function loadUserInfo() {
-            try {
-                const response = await fetch('/api/userinfo');
-                if (!response.ok) {
-                    window.location.href = '/login';
-                    return;
-                }
-                const userInfo = await response.json();
-
-                document.getElementById('userName').textContent = userInfo.name || 'User';
-                document.getElementById('userEmail').textContent = userInfo.email || '';
-
-                if (userInfo.isAdmin) {
-                    userIsAdmin = true;
-                    document.getElementById('fetchBtn').style.display = '';
-                    document.getElementById('clearCacheBtn').style.display = '';
-                }
-            } catch (error) {
-                console.error('Error loading user info:', error);
-                window.location.href = '/login';
+            await renderHeader('/dashboard');
+            if (window.currentUser && window.currentUser.isAdmin) {
+                userIsAdmin = true;
+                document.getElementById('fetchBtn').style.display = '';
+                document.getElementById('clearCacheBtn').style.display = '';
             }
         }
 
@@ -857,8 +889,8 @@
         async function loadCachedData() {
             const cacheInfo = document.getElementById('cacheInfo');
             cacheInfo.style.display = 'block';
-            cacheInfo.style.background = '#f5f5f7';
-            cacheInfo.style.borderColor = '#e5e5e5';
+            cacheInfo.style.background = 'var(--surface-2)';
+            cacheInfo.style.borderColor = 'var(--border)';
 
             try {
                 const response = await fetch(`/api/cached-metrics?appId=${selectedAppId}`);
@@ -871,8 +903,8 @@
                         ? ` &mdash; <a href="#" onclick="fetchMetrics(); return false;">Refresh</a> for latest.`
                         : '';
                     cacheInfo.innerHTML = `Showing cached data (${data.cacheAge} minutes old)${refreshLink}`;
-                    cacheInfo.style.background = '#e8f5e9';
-                    cacheInfo.style.borderColor = '#c8e6c9';
+                    cacheInfo.style.background = 'var(--ok-bg)';
+                    cacheInfo.style.borderColor = 'var(--ok)';
                 } else {
                     const selector = document.getElementById('appSelector');
                     const appName = selector.options[selector.selectedIndex].text;
@@ -951,7 +983,7 @@
         }
 
         function updateProgressUI(progress) {
-            document.getElementById('logsProcessedCount').textContent = progress.processedLogs.toLocaleString();
+            document.getElementById('logsProcessedCount').textContent = progress.processedLogs.toLocaleString(I18n.locale());
             document.getElementById('pagesCount').textContent = progress.currentPage;
             
             const elapsedSeconds = Math.floor(progress.estimatedTime / 1000);
@@ -962,7 +994,7 @@
         }
 
         async function clearCache() {
-            if (!confirm('Are you sure you want to clear the cache?')) {
+            if (!confirm('Reset the collection cursor? The next run re-collects the whole window; stored history is kept.')) {
                 return;
             }
 
@@ -1039,14 +1071,16 @@
         }
 
         function renderCharts(dailyData) {
+            baseChartOptions = buildChartOptions();
+            const th = chartTheme();
             const data = currentPeriod === 'monthly' ? aggregateMonthly(dailyData) : dailyData;
             const labels = data.map(d => {
                 if (currentPeriod === 'monthly') {
                     const [year, mon] = d.date.split('-');
-                    return new Date(year, mon - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+                    return new Date(year, mon - 1).toLocaleDateString(I18n.locale(), { month: 'short', year: 'numeric' });
                 }
                 const date = new Date(d.date);
-                return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                return date.toLocaleDateString(I18n.locale(), { month: 'short', day: 'numeric' });
             });
 
             if (usersChart) usersChart.destroy();
@@ -1071,8 +1105,8 @@
                     datasets: [{
                         label: 'Unique Users',
                         data: data.map(d => d.uniqueUsers),
-                        borderColor: '#007dc1',
-                        backgroundColor: 'rgba(0, 125, 193, 0.1)',
+                        borderColor: th.s1,
+                        backgroundColor: th.s1 + '1a',
                         fill: true, tension: 0.4, borderWidth: 2, pointRadius: 3, pointHoverRadius: 5
                     }]
                 },
@@ -1086,8 +1120,8 @@
                     datasets: [{
                         label: 'Successful Logins',
                         data: data.map(d => d.successfulLogins),
-                        borderColor: '#00a971',
-                        backgroundColor: 'rgba(0, 169, 113, 0.1)',
+                        borderColor: th.s3,
+                        backgroundColor: th.s3 + '1a',
                         fill: true, tension: 0.4, borderWidth: 2, pointRadius: 3, pointHoverRadius: 5
                     }]
                 },
@@ -1101,7 +1135,7 @@
                     datasets: [{
                         label: 'Failed Password Attempts',
                         data: data.map(d => d.failedPasswords),
-                        backgroundColor: '#dc3545', borderColor: '#dc3545', borderWidth: 0, borderRadius: 6
+                        backgroundColor: th.bad, borderColor: th.bad, borderWidth: 0, borderRadius: 6
                     }]
                 },
                 options: baseChartOptions
@@ -1114,7 +1148,7 @@
                     datasets: [{
                         label: 'Failed MFA Validations',
                         data: data.map(d => d.failedMFA),
-                        backgroundColor: '#fd7e14', borderColor: '#fd7e14', borderWidth: 0, borderRadius: 6
+                        backgroundColor: th.s2, borderColor: th.s2, borderWidth: 0, borderRadius: 6
                     }]
                 },
                 options: baseChartOptions
@@ -1127,7 +1161,7 @@
                     datasets: [{
                         label: 'Login Abandonments',
                         data: data.map(d => d.loginAbandonments),
-                        backgroundColor: '#e83e3e', borderColor: '#e83e3e', borderWidth: 0, borderRadius: 6
+                        backgroundColor: th.bad, borderColor: th.bad, borderWidth: 0, borderRadius: 6
                     }]
                 },
                 options: baseChartOptions
@@ -1140,7 +1174,7 @@
                     datasets: [{
                         label: 'MFA Abandonments',
                         data: data.map(d => d.mfaAbandonments),
-                        backgroundColor: '#6f42c1', borderColor: '#6f42c1', borderWidth: 0, borderRadius: 6
+                        backgroundColor: th.s2, borderColor: th.s2, borderWidth: 0, borderRadius: 6
                     }]
                 },
                 options: baseChartOptions
@@ -1153,8 +1187,8 @@
                     datasets: [{
                         label: 'Avg Auth Time (seconds)',
                         data: data.map(d => d.avgAuthTime),
-                        borderColor: '#17a2b8',
-                        backgroundColor: 'rgba(23, 162, 184, 0.1)',
+                        borderColor: th.s1,
+                        backgroundColor: th.s1 + '1a',
                         fill: true, tension: 0.4, borderWidth: 2, pointRadius: 3, pointHoverRadius: 5
                     }]
                 },
@@ -1168,7 +1202,7 @@
                     datasets: [{
                         label: 'FastPass Enrollments',
                         data: data.map(d => d.fastPassEnrollments),
-                        backgroundColor: '#28a745', borderColor: '#28a745', borderWidth: 0, borderRadius: 6
+                        backgroundColor: th.s3, borderColor: th.s3, borderWidth: 0, borderRadius: 6
                     }]
                 },
                 options: baseChartOptions
@@ -1181,8 +1215,8 @@
                     datasets: [{
                         label: 'Unique FastPass Users',
                         data: data.map(d => d.fastPassAuthUsers),
-                        borderColor: '#007bff',
-                        backgroundColor: 'rgba(0, 123, 255, 0.1)',
+                        borderColor: th.s1,
+                        backgroundColor: th.s1 + '1a',
                         fill: true, tension: 0.4, borderWidth: 2, pointRadius: 3, pointHoverRadius: 5
                     }]
                 },
@@ -1196,8 +1230,8 @@
                     datasets: [{
                         label: 'Unique FastPass Devices',
                         data: data.map(d => d.fastPassDevices),
-                        borderColor: '#6c757d',
-                        backgroundColor: 'rgba(108, 117, 125, 0.1)',
+                        borderColor: th.text,
+                        backgroundColor: th.text + '1a',
                         fill: true, tension: 0.4, borderWidth: 2, pointRadius: 3, pointHoverRadius: 5
                     }]
                 },
@@ -1211,8 +1245,8 @@
                     datasets: [{
                         label: 'Users with Biometric Verification',
                         data: data.map(d => d.biometricUsers),
-                        borderColor: '#20c997',
-                        backgroundColor: 'rgba(32, 201, 151, 0.1)',
+                        borderColor: th.s3,
+                        backgroundColor: th.s3 + '1a',
                         fill: true, tension: 0.4, borderWidth: 2, pointRadius: 3, pointHoverRadius: 5
                     }]
                 },
@@ -1226,19 +1260,19 @@
                     datasets: [{
                         label: 'Delivered Successfully',
                         data: data.map(d => d.emailDeliverySuccess),
-                        backgroundColor: '#28a745', borderRadius: 6
+                        backgroundColor: th.s3, borderRadius: 6
                     }, {
                         label: 'Delivery Failed',
                         data: data.map(d => d.emailDeliveryFailure),
-                        backgroundColor: '#dc3545', borderRadius: 6
+                        backgroundColor: th.bad, borderRadius: 6
                     }]
                 },
                 options: {
                     responsive: true, maintainAspectRatio: true,
                     plugins: { legend: { display: true, position: 'top' } },
                     scales: {
-                        y: { beginAtZero: true, stacked: false, grid: { color: '#e5e5e5' }, ticks: { color: '#6e6e73' } },
-                        x: { stacked: false, grid: { display: false }, ticks: { color: '#6e6e73' } }
+                        y: { beginAtZero: true, stacked: false, grid: { color: th.grid }, ticks: { color: th.text } },
+                        x: { stacked: false, grid: { display: false }, ticks: { color: th.text } }
                     }
                 }
             });
@@ -1250,27 +1284,27 @@
                     datasets: [{
                         label: 'Dropped',
                         data: data.map(d => d.emailDropped),
-                        backgroundColor: '#6c757d', borderRadius: 6
+                        backgroundColor: th.text, borderRadius: 6
                     }, {
                         label: 'Bounced',
                         data: data.map(d => d.emailBounced),
-                        backgroundColor: '#ffc107', borderRadius: 6
+                        backgroundColor: th.warn, borderRadius: 6
                     }, {
                         label: 'Spam',
                         data: data.map(d => d.emailSpam),
-                        backgroundColor: '#dc3545', borderRadius: 6
+                        backgroundColor: th.bad, borderRadius: 6
                     }, {
                         label: 'Unsubscribed',
                         data: data.map(d => d.emailUnsubscribed),
-                        backgroundColor: '#6f42c1', borderRadius: 6
+                        backgroundColor: th.s2, borderRadius: 6
                     }]
                 },
                 options: {
                     responsive: true, maintainAspectRatio: true,
                     plugins: { legend: { display: true, position: 'top' } },
                     scales: {
-                        y: { beginAtZero: true, stacked: true, grid: { color: '#e5e5e5' }, ticks: { color: '#6e6e73' } },
-                        x: { stacked: true, grid: { display: false }, ticks: { color: '#6e6e73' } }
+                        y: { beginAtZero: true, stacked: true, grid: { color: th.grid }, ticks: { color: th.text } },
+                        x: { stacked: true, grid: { display: false }, ticks: { color: th.text } }
                     }
                 }
             });
@@ -1282,8 +1316,8 @@
                     datasets: [{
                         label: 'M2M Token Grants',
                         data: data.map(d => d.m2mTokens),
-                        borderColor: '#6f42c1',
-                        backgroundColor: currentPeriod === 'monthly' ? '#6f42c1' : 'rgba(111, 66, 193, 0.1)',
+                        borderColor: th.s2,
+                        backgroundColor: currentPeriod === 'monthly' ? th.s2 : th.s2 + '1a',
                         fill: currentPeriod !== 'monthly',
                         tension: 0.4, borderWidth: 2, pointRadius: 3, pointHoverRadius: 5, borderRadius: 6
                     }]
@@ -1295,43 +1329,44 @@
         function displayMetrics(metrics, logsProcessed, timestamp) {
             currentDailyData = metrics.dailyData;
 
-            document.getElementById('uniqueUsers').textContent = metrics.totalUniqueUsers.toLocaleString();
-            document.getElementById('successfulLogins').textContent = metrics.totalSuccessfulLogins.toLocaleString();
-            document.getElementById('failedPasswords').textContent = metrics.totalFailedPasswords.toLocaleString();
-            document.getElementById('failedMFA').textContent = metrics.totalFailedMFA.toLocaleString();
-            document.getElementById('loginAbandonments').textContent = metrics.totalLoginAbandonments.toLocaleString();
-            document.getElementById('mfaAbandonments').textContent = metrics.totalMfaAbandonments.toLocaleString();
-            document.getElementById('inactiveUsers').textContent = metrics.inactiveUsers.toLocaleString();
+            document.getElementById('uniqueUsers').textContent = metrics.totalUniqueUsers.toLocaleString(I18n.locale());
+            document.getElementById('successfulLogins').textContent = metrics.totalSuccessfulLogins.toLocaleString(I18n.locale());
+            document.getElementById('failedPasswords').textContent = metrics.totalFailedPasswords.toLocaleString(I18n.locale());
+            document.getElementById('failedMFA').textContent = metrics.totalFailedMFA.toLocaleString(I18n.locale());
+            document.getElementById('loginAbandonments').textContent = metrics.totalLoginAbandonments.toLocaleString(I18n.locale());
+            document.getElementById('mfaAbandonments').textContent = metrics.totalMfaAbandonments.toLocaleString(I18n.locale());
+            document.getElementById('inactiveUsers').textContent = metrics.inactiveUsers.toLocaleString(I18n.locale());
             document.getElementById('avgAuthTime').textContent = metrics.overallAvgAuthTime.toFixed(2);
 
-            document.getElementById('fastPassEnrollments').textContent = metrics.totalFastPassEnrollments.toLocaleString();
-            document.getElementById('fastPassAuthUsers').textContent = metrics.totalFastPassAuthUsers.toLocaleString();
-            document.getElementById('fastPassDevices').textContent = metrics.totalFastPassDevices.toLocaleString();
-            document.getElementById('fastPassAuths').textContent = metrics.totalFastPassAuths.toLocaleString();
+            document.getElementById('fastPassEnrollments').textContent = metrics.totalFastPassEnrollments.toLocaleString(I18n.locale());
+            document.getElementById('fastPassAuthUsers').textContent = metrics.totalFastPassAuthUsers.toLocaleString(I18n.locale());
+            document.getElementById('fastPassDevices').textContent = metrics.totalFastPassDevices.toLocaleString(I18n.locale());
+            document.getElementById('fastPassAuths').textContent = metrics.totalFastPassAuths.toLocaleString(I18n.locale());
 
-            document.getElementById('biometricUsers').textContent = metrics.totalBiometricUsers.toLocaleString();
+            document.getElementById('biometricUsers').textContent = metrics.totalBiometricUsers.toLocaleString(I18n.locale());
             const biometricRate = metrics.totalFastPassAuthUsers > 0
                 ? ((metrics.totalBiometricUsers / metrics.totalFastPassAuthUsers) * 100).toFixed(1)
                 : '0.0';
             document.getElementById('biometricRate').textContent = biometricRate;
 
-            document.getElementById('emailSuccess').textContent = metrics.totalEmailSuccess.toLocaleString();
-            document.getElementById('emailFailure').textContent = metrics.totalEmailFailure.toLocaleString();
-            document.getElementById('emailDropped').textContent = metrics.totalEmailDropped.toLocaleString();
-            document.getElementById('emailBounced').textContent = metrics.totalEmailBounced.toLocaleString();
-            document.getElementById('emailSpam').textContent = metrics.totalEmailSpam.toLocaleString();
-            document.getElementById('emailUnsubscribed').textContent = metrics.totalEmailUnsubscribed.toLocaleString();
+            document.getElementById('emailSuccess').textContent = metrics.totalEmailSuccess.toLocaleString(I18n.locale());
+            document.getElementById('emailFailure').textContent = metrics.totalEmailFailure.toLocaleString(I18n.locale());
+            document.getElementById('emailDropped').textContent = metrics.totalEmailDropped.toLocaleString(I18n.locale());
+            document.getElementById('emailBounced').textContent = metrics.totalEmailBounced.toLocaleString(I18n.locale());
+            document.getElementById('emailSpam').textContent = metrics.totalEmailSpam.toLocaleString(I18n.locale());
+            document.getElementById('emailUnsubscribed').textContent = metrics.totalEmailUnsubscribed.toLocaleString(I18n.locale());
             const totalEmails = metrics.totalEmailSuccess + metrics.totalEmailFailure;
             const emailSuccessRate = totalEmails > 0
                 ? ((metrics.totalEmailSuccess / totalEmails) * 100).toFixed(1)
                 : '0.0';
             document.getElementById('emailSuccessRate').textContent = emailSuccessRate;
 
-            document.getElementById('totalM2mTokens').textContent = (metrics.totalM2mTokens || 0).toLocaleString();
+            document.getElementById('totalM2mTokens').textContent = (metrics.totalM2mTokens || 0).toLocaleString(I18n.locale());
 
-            document.getElementById('lastUpdated').textContent = new Date(timestamp).toLocaleString();
-            document.getElementById('logsProcessed').textContent = logsProcessed.toLocaleString();
+            document.getElementById('lastUpdated').textContent = new Date(timestamp).toLocaleString(I18n.locale());
+            document.getElementById('logsProcessed').textContent = logsProcessed.toLocaleString(I18n.locale());
 
+            setupTabs();
             renderCharts(metrics.dailyData);
         }
     </script>
