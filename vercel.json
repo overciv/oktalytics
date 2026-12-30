@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "buildCommand": "npm run build",
+  "functions": { "api/index.js": { "maxDuration": 60, "includeFiles": "{dist,public}/**" } },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
+  "crons": [{ "path": "/api/cron/collect?budgetMs=45000", "schedule": "*/30 * * * *" }]
+}

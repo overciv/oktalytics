@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.env
+.env.*
+!.env.sample
+keys
+cache
+docs/internal
+config/local
+test
+*.md
+.claude

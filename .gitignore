@@ -20,3 +20,16 @@ cache/
 package-lock.json
 package
 README
+
+# Internal Okta material — NEVER commit (pricing, SKU guides, Slack/Confluence notes)
+docs/internal/
+*.internal.md
+
+# Build output
+dist/
+
+# Local, private configuration (SKU extensions, event maps, anything customer- or Okta-internal)
+config/local/
+*.internal.md
+.claude/settings.local.json
+.claude/
