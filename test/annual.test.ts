@@ -74,3 +74,20 @@ test('over entitlement is critical', () => {
   assert.equal(r.consumed, 2000);
   assert.ok(r.alerts.some(a => a.code === 'OVER_ENTITLEMENT' && a.level === 'critical'));
 });
+
+test('alerts carry machine-readable params for client-side localization', () => {
+  const r = computeAnnual({
+    termStart: '2026-01-01', termMonths: 12, quantity: 5000, today: '2026-04-10',
+    measure: () => 3000,
+    collectedDays: daysSet('2026-03-01', '2026-04-10'),
+  });
+  const partial = r.alerts.find(x => x.code === 'PARTIAL_DATA')!;
+  assert.equal(partial.params?.firstCollected, '2026-03-01');
+  assert.equal(partial.params?.termStart, '2026-01-01');
+  assert.equal(typeof partial.params?.lateGap, 'number');
+  const proj = r.alerts.find(x => x.code === 'PROJECTION')!;
+  assert.equal(typeof proj.params?.closedMonths, 'number');
+  assert.equal(proj.params?.hasMissing, true);
+  const over = r.alerts.find(x => x.code === 'OVER_ENTITLEMENT' || x.code === 'PROJECTED_OVER')!;
+  assert.equal(over.params?.quantity, 5000);
+});

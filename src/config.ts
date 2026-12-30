@@ -101,3 +101,12 @@ export const config = {
 };
 
 export type Config = typeof config;
+
+/** Refuse to run in production with the built-in placeholder secrets. */
+export function assertProductionConfig(): void {
+  if (!config.isProd) return;
+  const bad: string[] = [];
+  if (!env.SESSION_SECRET || env.SESSION_SECRET === 'change-me-in-production') bad.push('SESSION_SECRET');
+  if (!env.HASH_SECRET && !env.SESSION_SECRET) bad.push('HASH_SECRET');
+  if (bad.length) throw new Error(`Refusing to start in production without ${bad.join(' and ')} (set strong random values; see docs/CONFIGURATION.md)`);
+}

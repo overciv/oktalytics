@@ -1,6 +1,7 @@
 import path from 'path';
 import express, { Express } from 'express';
-import { config } from './config';
+import { timingSafeEqual } from 'crypto';
+import { config, assertProductionConfig } from './config';
 import type { Db } from './db';
 import { setupAuth, requireAuth, requireAdmin } from './auth';
 import { loadCatalog } from './catalog/catalog';
@@ -12,21 +13,27 @@ import { today as todayYmd } from './util/dates';
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
+function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
 export async function buildApp(db: Db): Promise<Express> {
+  assertProductionConfig();
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
 
   // Health + cron endpoint do not use the session (cron uses a shared secret)
   app.get('/healthz', async (_req, res) => {
-    try { await db.query('SELECT 1'); res.json({ ok: true }); } catch (e: any) { res.status(503).json({ ok: false, error: e.message }); }
+    try { await db.query('SELECT 1'); res.json({ ok: true }); } catch (e: any) { console.error('healthz db check failed:', e.message); res.status(503).json({ ok: false }); }
   });
 
   // Vercel Cron / external scheduler: GET or POST with `Authorization: Bearer $CRON_SECRET`
   const cronHandler: express.RequestHandler = async (req, res) => {
     const secret = config.collector.cronSecret;
     if (!secret) return res.status(503).json({ error: 'CRON_SECRET is not configured' });
-    if (req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'Unauthorized' });
+    if (!safeEqual(String(req.headers.authorization || ''), `Bearer ${secret}`)) return res.status(401).json({ error: 'Unauthorized' });
     // Serverless platforms cap request duration: honour a smaller budget when asked
     const budget = Math.min(parseInt(String(req.query.budgetMs || '')) || config.collector.budgetMs, config.collector.budgetMs);
     try {

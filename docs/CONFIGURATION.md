@@ -13,6 +13,7 @@ All settings are environment variables (see `.env.sample`).
 | `SESSION_SECRET` | | Session signing secret |
 | `OKTA_ADMIN_GROUP` | | Okta group whose members are dashboard admins (looked up with the service app; adds the `okta.groups.read` scope). Alternative to a `roles` claim. |
 | `OKTA_API_KEY` | | Temporary API token used only by `npm run setup:okta`; not read by the app. |
+| `NODE_ENV=production` | | The app refuses to start without a real `SESSION_SECRET` (set one; `HASH_SECRET` falls back to it). |
 | `HASH_SECRET` | SESSION_SECRET | HMAC key for hashed user IDs. **Do not change after data is collected.** |
 | `OKTA_ORG_URL` | | e.g. `https://your-org.okta.com` |
 | `OKTA_CLIENT_ID`, `OKTA_PRIVATE_KEY(_PATH)`, `OKTA_PRIVATE_KEY_ID` | | Login OIDC app (private_key_jwt) |

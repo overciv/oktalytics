@@ -2,8 +2,9 @@
 
 ## Verify on the first real tenant
 
-- Verified on a developer org with `setup:okta`: service token, System Log, users, apps, authorization servers and groups reads work; a 7-day collection and the inventory ran. Still to check: paging on large orgs, per-app user listing (`INVENTORY_DEEP`), app users.
-- Interactive OIDC login (browser) and the admin-group lookup after login: discovery and the authorize redirect were verified, the full sign-in was not.
+- Verified on a developer org (`setup:okta`, then a headless-browser sign-in with an admin and a viewer test user, since deleted): service token, System Log, users, apps, authorization servers, groups reads; a full 31-day collection with `INVENTORY_DEEP=true` (about 35k log events, 2 minutes); sign-in with admin (`isAdmin: true`, admin endpoints 200) and viewer (`isAdmin: false`, admin endpoints 403) via the group lookup.
+- Still to check on a large org: paging and rate limits at scale, run time of `INVENTORY_DEEP`, and that `users.sso_assigned` is meaningful (it equalled the total user count on the dev org).
+- If your org enforces MFA enrollment, test users need an authenticator (a TOTP factor can be enrolled through the Factors API for automated tests).
 - `System Log` event type names used for aMAU and M2M against real data.
 - aMAU approximates the official figure; compare with the official usage reports.
 - Session store behaviour on Vercel (serverless cold starts).

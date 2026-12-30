@@ -8,7 +8,7 @@
  *   npm run setup:okta -- --teardown      # delete what this script created
  *
  * Options: --app-base-url <url>  --name <label>  --admin-group <name>  --viewer-group <name>
- *          --no-env  --remove-api-key (blank OKTA_API_KEY in .env at the end)  --env <path>
+ *          --no-env  --keys-dir <dir>  --remove-api-key (blank OKTA_API_KEY in .env at the end)  --env <path>
  *
  * Secrets (API token, private keys) are never printed. Needs OKTA_ORG_URL and OKTA_API_KEY in .env or the environment.
  * The API token's user must be a Super Administrator (to create apps, groups and assign a role to the service app).
@@ -32,7 +32,7 @@ const ADMIN_GROUP = opt('admin-group') || 'oktalytics-admins';
 const VIEWER_GROUP = opt('viewer-group') || 'oktalytics-viewers';
 const APP_BASE_URL = (opt('app-base-url') || process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
 const SERVICE_SCOPES = ['okta.logs.read', 'okta.users.read', 'okta.apps.read', 'okta.authorizationServers.read', 'okta.groups.read'];
-const KEYS_DIR = path.resolve('keys');
+const KEYS_DIR = path.resolve(opt('keys-dir') || 'keys');
 
 function die(msg: string): never { console.error(`\n✖ ${msg}`); process.exit(1); }
 const log = (m: string) => console.log(m);
@@ -45,11 +45,11 @@ if (!rawOrg) die('OKTA_ORG_URL is not set.');
 if (!apiKey) die('OKTA_API_KEY is not set (a temporary SSWS API token, used only by this script).');
 let orgUrl: URL;
 try { orgUrl = new URL(rawOrg); } catch { die('OKTA_ORG_URL is not a valid URL.'); }
-if (orgUrl.protocol !== 'https:') die('OKTA_ORG_URL must be https.');
+if (orgUrl.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(orgUrl.hostname)) die('OKTA_ORG_URL must be https (http is only allowed for a local mock).');
 // The Admin Console domain (<org>-admin.okta.com) is not valid as an OAuth issuer: use the org domain.
-const oauthHost = orgUrl.hostname.replace(/-admin(\.)/, '$1');
+const oauthHost = orgUrl.host.replace(/-admin(\.)/, '$1');
 const ORG = `${orgUrl.protocol}//${oauthHost}`;
-if (oauthHost !== orgUrl.hostname) log(`Note: using ${ORG} (not the -admin domain) as the OAuth issuer / OKTA_ORG_URL.`);
+if (oauthHost !== orgUrl.host) log(`Note: using ${ORG} (not the -admin domain) as the OAuth issuer / OKTA_ORG_URL.`);
 
 // ---------- HTTP ----------
 class OktaError extends Error { constructor(public status: number, msg: string) { super(msg); } }

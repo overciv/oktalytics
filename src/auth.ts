@@ -87,7 +87,7 @@ export function setupAuth(app: Express, db: Db): Promise<void> {
       if (err) console.error('Logout error:', err);
       req.session.destroy(() => {
         if (idToken) {
-          res.redirect(`${config.okta.orgUrl}/oauth2/v1/logout?id_token_hint=${idToken}&post_logout_redirect_uri=${encodeURIComponent(config.okta.postLogoutRedirectUri)}`);
+          res.redirect(`${config.okta.orgUrl}/oauth2/v1/logout?id_token_hint=${encodeURIComponent(idToken)}&post_logout_redirect_uri=${encodeURIComponent(config.okta.postLogoutRedirectUri)}`);
         } else res.redirect('/');
       });
     });
@@ -159,7 +159,7 @@ export const requireAdmin: RequestHandler = (req: Request, res: Response, next: 
 
 
 /** Admin = member of OKTA_ADMIN_GROUP. Looked up with the service app and cached in the session for 5 minutes. */
-async function isInAdminGroup(req: Request, http: OktaHttp, sub: string): Promise<boolean> {
+export async function isInAdminGroup(req: Request, http: OktaHttp, sub: string): Promise<boolean> {
   const sess: any = req.session;
   const c = sess?.adminCheck;
   if (c && c.sub === sub && Date.now() - c.at < 5 * 60_000) return c.admin;

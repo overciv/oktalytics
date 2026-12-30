@@ -3,6 +3,8 @@
 ## 3.0.0 (feat/platform-v2)
 
 - `npm run setup:okta`: automated Okta setup (apps, groups, scopes, role, keys) that updates `.env`; admin role via `OKTA_ADMIN_GROUP`.
+- Hardening: production start is refused with placeholder `SESSION_SECRET`/`HASH_SECRET`, constant-time cron secret comparison, generic `/healthz` errors, URL-encoded `id_token_hint`.
+- Tests: mock Okta Management API (`mock-okta/management.js`), setup script tests (idempotency, dry run, teardown, token never printed), admin-group tests (22 tests total).
 - Dashboard alerts are localized (alerts carry `code` + `params`).
 - Migrated the single-file `server.js` to a modular TypeScript app.
 - Added Postgres persistence (PGlite fallback) with append-only migrations.

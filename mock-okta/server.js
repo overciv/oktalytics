@@ -122,8 +122,17 @@ function users() {
   return Array.from({ length: USER_POOL }, (_, i) => ({ id: uid(i + 1), status: STATUSES[hashStr('u' + i) % STATUSES.length], profile: { login: `user${i + 1}@example.com` } }));
 }
 
+const { createManagementMock } = require('./management');
+
 function createMockServer() {
+  const mgmt = createManagementMock();
   const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => dispatch(req, res, Buffer.concat(chunks).toString()));
+  });
+  server.management = mgmt.state;
+  function dispatch(req, res, rawBody) {
     const base = `http://${req.headers.host}`;
     const url = new URL(req.url, base);
     const send = (code, body, headers = {}) => {
@@ -142,6 +151,9 @@ function createMockServer() {
       }
       send(200, page, headers);
     };
+
+    let body; try { body = rawBody ? JSON.parse(rawBody) : undefined; } catch { body = undefined; }
+    if (mgmt.handle(req, url, body, send, code => { res.writeHead(code); res.end(); })) return;
 
     if (url.pathname === '/oauth2/v1/token' && req.method === 'POST') {
       return send(200, { access_token: 'mock-access-token', token_type: 'Bearer', expires_in: 3600, scope: 'okta.logs.read' });
@@ -170,7 +182,7 @@ function createMockServer() {
     if (url.pathname === '/api/v1/authorizationServers') return send(200, [{ id: 'default', name: 'default', status: 'ACTIVE' }, { id: 'aus-custom-1', name: 'Custom AS', status: 'ACTIVE' }]);
     if (url.pathname === '/.well-known/openid-configuration') return send(200, { issuer: base });
     send(404, { errorCode: 'E0000007', errorSummary: `Mock does not implement ${url.pathname}` });
-  });
+  }
   return server;
 }
 
