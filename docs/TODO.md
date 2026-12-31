@@ -35,7 +35,7 @@
 
 Entered manually (Entitlements > Manual usage): Identity Threat Protection, ISPM integrations, Workflows (flow counts need the Workflows API), Okta Privileged Access resource units, OIG Access Governance (proxied with licensed users).
 
-Measured with caveats (marked "estimate"):
+Measured with caveats (approximations):
 - Single Sign-On, Lifecycle Management: per-application user listing (`INVENTORY_DEEP=true`); LCM "OIN apps" cannot tell OIN apps from custom SCIM integrations (name heuristic).
 - Okta Device Access: users assigned to the OIN apps `desktop_logon` / `macos_platform_sso`. Access Gateway: derived from users assigned to apps matching `INVENTORY_OAG_APP_PATTERN` (name heuristic, see the follow-up list below).
 - API Access Management: users assigned to OIDC apps covered by an active custom authorization server policy; policies that use other client conditions are not modelled.

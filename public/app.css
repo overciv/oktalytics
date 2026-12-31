@@ -38,7 +38,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .badge.ok { background: var(--ok-bg); color: var(--ok); } .badge.warning { background: var(--warn-bg); color: var(--warn); }
 .badge.over { background: var(--bad-bg); color: var(--bad); } .badge.neutral { background: var(--surface-2); color: var(--text-2); }
-.badge.proxy { background: var(--info-bg); color: var(--info); }
+
 .basis { font-size: 12px; color: var(--text-2); margin-top: 8px; line-height: 1.4; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }

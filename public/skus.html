@@ -57,7 +57,7 @@ function skuCard(u) {
   const unitTxt = u.sku.unit === 'apps' ? T('apps') : unitLabel(u.sku.unit);
   return `<div class="card sku-card ${u.quantity === null && !u.unlimited ? 'inactive' : ''}" data-sku="${esc(u.sku.id)}">
     <h3>${esc(u.sku.name)}</h3>
-    <div class="meta">${esc(unitTxt)} · ${u.sku.period === 'annual' ? 'annual' : 'point in time'} ${u.sku.quality === 'proxy' ? '<span class="badge proxy">estimate</span>' : ''}${u.includedIn ? `<span class="badge neutral" data-no-i18n>${esc(u.includedIn)}</span>` : ''}</div>
+    <div class="meta">${esc(unitTxt)}${u.sku.period === 'annual' ? ' · annual' : ''} ${u.includedIn ? `<span class="badge neutral" data-no-i18n>${esc(u.includedIn)}</span>` : ''}</div>
     <div class="card-top">
       <div class="big"><span data-count="${u.current}">${fmt(u.current)}</span> <small>/ ${qtyText(u)}</small></div>
       ${FX.ring(missing ? 100 : u.pct, color, missing ? T('Not entitled') : ringLabel + ' of entitlement used', { over })}
