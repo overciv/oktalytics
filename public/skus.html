@@ -44,14 +44,16 @@ const unitLabel = u => ({ users: 'users', amau: 'aMAU', tokens: 'tokens', resour
 const isOver = u => u.pct !== null && u.pct > 100;
 const overLabel = u => isOver(u) ? '+' + fmt(u.current - u.quantity) + ' ' + T('over') : null;
 const qtyText = u => u.unlimited ? T('Unlimited') : (u.quantity !== null ? fmt(u.quantity) : T('not set'));
-const appLimitText = u => u.appLimit === undefined || u.sku.limitUnit === 'flows' || u.sku.unit === 'flows' ? '' : ' · ' + (u.appLimit === null ? T('unlimited apps') : (u.appLimit === 1 ? T('1 app limit') : T('{n} app limit', { n: u.appLimit })));
+const appLimitText = u => u.appLimit === undefined || u.sku.limitUnit === 'flows' || u.sku.unit === 'flows' || /-lcm/.test(u.sku.id) ? '' : ' · ' + (u.appLimit === null ? T('unlimited apps') : (u.appLimit === 1 ? T('1 app limit') : T('{n} app limit', { n: u.appLimit })));
 const notEntitled = u => data.usage.some(x => x.quantity !== null || x.unlimited) && u.quantity === null && !u.unlimited && u.current !== null && u.current > 0 && !u.sku.companionOf && !u.coveredBy;
 const hasOverage = u => isOver(u) || notEntitled(u) || u.status === 'over';
-const hasHist = u => (u.history && u.history.length > 1) || u.annual;
+const hasHist = u => (u.history && u.history.length > 0) || u.annual;
 
 function skuCard(u) {
-  const pct = u.pct === null ? 0 : Math.min(100, u.pct);
-  const over = isOver(u);
+  const missing = notEntitled(u); // in use without an entitlement: drawn like an overage
+  const pct = missing ? 100 : (u.pct === null ? 0 : Math.min(100, u.pct));
+  const over = isOver(u) || missing;
+  const color = missing ? 'var(--bad)' : barColor(u);
   const ringLabel = over ? '>100%' : fmtPct(u.pct);
   const unitTxt = u.sku.unit === 'apps' ? T('apps') : unitLabel(u.sku.unit);
   return `<div class="card sku-card ${u.quantity === null && !u.unlimited ? 'inactive' : ''} ${hasOverage(u) ? 'overage' : ''}" data-sku="${esc(u.sku.id)}">
@@ -59,15 +61,15 @@ function skuCard(u) {
     <div class="meta">${esc(unitTxt)} · ${u.sku.period === 'annual' ? 'annual' : 'point in time'}${esc(appLimitText(u))} ${u.sku.quality === 'proxy' ? '<span class="badge proxy">estimate</span>' : ''}${u.includedIn ? `<span class="badge neutral" data-no-i18n>${esc(u.includedIn)}</span>` : ''}</div>
     <div class="card-top">
       <div class="big"><span data-count="${u.current}">${fmt(u.current)}</span> <small>/ ${qtyText(u)}</small></div>
-      ${FX.ring(u.pct, barColor(u), ringLabel + ' of entitlement used', { over })}
+      ${FX.ring(missing ? 100 : u.pct, color, missing ? T('Not entitled') : ringLabel + ' of entitlement used', { over })}
     </div>
-    <div class="bar" role="img" aria-label="${ringLabel} of entitlement used"><span style="width:${pct}%;background:${barColor(u)}"></span></div>
-    <div style="display:flex;justify-content:space-between;align-items:center">${notEntitled(u) ? `<span class="badge over">${T('Not entitled')}</span>` : u.coveredBy ? `<span class="badge neutral">${esc(T('Covered by {name}', { name: u.coveredBy }))}</span>` : badge(u)}<span class="${over ? 'over-text' : 'muted'}">${over ? esc(overLabel(u)) + ' · ' + fmtPct(u.pct) + ' ' + T('used') : (u.pct !== null ? fmtPct(u.pct) + ' ' + T('used') : '')}</span></div>
+    <div class="bar" role="img" aria-label="${ringLabel} of entitlement used"><span style="width:${pct}%;background:${color}"></span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center">${notEntitled(u) ? `<span class="badge over">${T('Not entitled')}</span>` : u.coveredBy ? `<span class="badge neutral">${esc(T('Covered by {name}', { name: u.coveredBy }))}</span>` : badge(u)}<span class="${over ? 'over-text' : 'muted'}">${missing ? esc('+' + fmt(u.current) + ' ' + T('over')) : over ? esc(overLabel(u)) + ' · ' + fmtPct(u.pct) + ' ' + T('used') : (u.pct !== null ? fmtPct(u.pct) + ' ' + T('used') : '')}</span></div>
     ${u.overLimitUsers ? `<div class="basis">${esc(T('{n} user(s) above the app limit', { n: fmt(u.overLimitUsers) }))}</div>` : ''}
     ${alertsHtml(u.alerts.filter(a => a.code !== 'PROXY'))}
     <div class="basis">${esc(u.basis)}${u.asOf ? ' · as of ' + esc(u.asOf) : ''}</div>
     <details><summary>How it is measured</summary><div class="basis">${esc(u.sku.measurement)}</div></details>
-    ${hasHist(u) ? `<details class="trend" data-sku="${esc(u.sku.id)}"><summary>Usage over time</summary><div class="chart-wrap sm"><canvas id="h-${esc(u.sku.id)}"></canvas></div></details>` : ''}
+    ${hasHist(u) ? `<details class="trend" data-sku="${esc(u.sku.id)}"><summary>Usage over time</summary><div class="chart-wrap sm"><canvas id="h-${esc(u.sku.id)}"></canvas></div>${!u.annual && u.history.length < 2 ? '<div class="basis">History builds up one point per collection day.</div>' : ''}</details>` : ''}
   </div>`;
 }
 
@@ -85,7 +87,7 @@ function drawHistory(u, el) {
   }
   const q = u.quantity;
   const ds = [{ label: T('Usage'), data: values, borderColor: c1, backgroundColor: c1 + '22', fill: true, borderWidth: 2, pointRadius: values.length > 40 ? 0 : 3, pointBackgroundColor: c1, tension: 0.2 }];
-  if (q !== null && q !== undefined && !u.annual) ds.push({ label: T('Entitlement'), data: labels.map(() => q), borderColor: th.bad, borderWidth: 2, pointRadius: 0, borderDash: [4, 3] });
+  if (q !== null && q !== undefined && !u.annual) ds.push({ label: T('Entitlement'), data: labels.map(() => q), borderColor: th.bad, borderWidth: 2, pointRadius: labels.length > 1 ? 0 : 4, borderDash: [4, 3] });
   charts.push(new Chart(el, { type: 'line', data: { labels, datasets: ds },
     options: { responsive: true, maintainAspectRatio: false, animation: FX.chartAnimation(), interaction: { mode: 'index', intersect: false },
       plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${L(c.parsed.y)}` } } },
@@ -94,7 +96,7 @@ function drawHistory(u, el) {
 
 function ociPanel(u) {
   const a = u.annual;
-  let html = `<h2>${esc(u.sku.name)}</h2>`;
+  let html = `<h2 class="${hasOverage(u) ? 'overage' : ''}">${esc(u.sku.name)}</h2>`;
   html += alertsHtml(u.alerts.filter(x => x.code !== 'PROXY'));
   html += `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:12px 0">
     <div class="card"><div class="meta">Consumed so far</div><div class="big" data-count="${a.consumed}">${fmt(a.consumed)}</div><div class="basis">${u.quantity === null ? '' : fmtPct(a.consumedPct) + ' of ' + fmt(a.quantity) + ' ' + unitLabel(u.sku.unit)}</div></div>

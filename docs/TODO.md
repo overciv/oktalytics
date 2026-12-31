@@ -50,6 +50,10 @@ Check whether the Okta APIs or System Log allow measuring each of these (re-chec
 - [ ] Identity Threat Protection: users covered by an ITP policy / entity risk events.
 - [ ] ISPM: number of connected integrations (no public endpoint known).
 - [x] Workflows: users and active flows; flows are read from System Log `workflows.user.*` events (lower bound: activated or run in the last 90 days). Still open: an exact flow inventory.
+- [ ] Shared SKUs: handle better the products sold for both Workforce and Customer Identity (MFA, Adaptive MFA, SSO, LCM, API Access Management, Workflows): one place to configure and compare them, and no usage counted twice.
+- [ ] Mixed orgs: decide how to handle an org serving both workforce and customer users (how to tell the two populations apart, for example by user type, group or app, and apply each SKU only to its own population).
+- [ ] "Not entitled" proxies: OIG Access Governance counts every licensed user even when OIG is not used; require evidence of use before flagging it.
+- [ ] Interrupted collections: a restart mid-run leaves the run as `running` and holds the lock for up to 15 minutes, while "Collect now" answers "started" and does nothing. Release the lock at startup or report `busy`.
 - [ ] Least privilege: find a custom admin role that can see the Device Access apps, instead of Super Administrator.
 - [ ] Customer Identity API AM: verify the custom authorization server attribution (`requestUri`) on a tenant with such traffic; the test tenant had none.
 - [ ] Customer Identity Access Gateway: derive from app assignments (manual today).

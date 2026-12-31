@@ -166,4 +166,4 @@ a.icon-btn.gear.active { background: var(--info-bg); color: var(--info); border-
 .danger-zone { border-color: var(--bad); }
 .danger-zone h2 { color: var(--bad); margin-top: 0; }
 
-.sku-card.overage h3 { color: var(--bad-strong); }
+.sku-card.overage h3, h2.overage { color: var(--bad-strong); }
