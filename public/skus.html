@@ -28,8 +28,9 @@
 
 <script src="/i18n.js"></script>
 <script src="/common.js"></script>
+<script src="/fx.js"></script>
 <script>
-const FAMILIES = [['all', 'All'], ['oci', 'Customer Identity (OCI)'], ['wic', 'Workforce (WIC)'], ['oig', 'Governance (OIG)'], ['o4aa', 'AI Agents (O4AA)'], ['opa', 'Privileged Access (OPA)'], ['suite', 'Suites'], ['platform', 'Platform']];
+const FAMILIES = [['all', 'All'], ['oci', 'Customer Identity (OCI)'], ['wic', 'Workforce (WIC)'], ['oig', 'Governance (OIG)'], ['o4aa', 'AI Agents (O4AA)'], ['opa', 'Privileged Access (OPA)'], ['platform', 'Platform']];
 let data = null, family = 'all', charts = [];
 
 function badge(u) {
@@ -38,20 +39,55 @@ function badge(u) {
   return `<span class="badge ${c}">${t}</span>`;
 }
 const barColor = u => u.status === 'over' ? 'var(--bad)' : u.status === 'warning' ? 'var(--warn)' : 'var(--series-1)';
-const unitLabel = u => ({ users: 'users', amau: 'aMAU', tokens: 'tokens', connections: 'connections', resource_units: 'resource units', integrations: 'integrations', flows: 'flows', servers: 'servers' }[u] || u);
+const unitLabel = u => ({ users: 'users', amau: 'aMAU', tokens: 'tokens', resource_units: 'resource units', integrations: 'integrations', flows: 'flows', apps: 'apps' }[u] || u);
+
+const isOver = u => u.pct !== null && u.pct > 100;
+const overLabel = u => isOver(u) ? '+' + fmt(u.current - u.quantity) + ' ' + T('over') : null;
+const qtyText = u => u.unlimited ? T('Unlimited') : (u.quantity !== null ? fmt(u.quantity) : T('not set'));
+const appLimitText = u => u.appLimit === undefined ? '' : ' · ' + (u.appLimit === null ? T('unlimited apps') : (u.appLimit === 1 ? T('1 app limit') : T('{n} app limit', { n: u.appLimit })));
+const hasHist = u => (u.history && u.history.length > 1) || u.annual;
 
 function skuCard(u) {
   const pct = u.pct === null ? 0 : Math.min(100, u.pct);
-  return `<div class="card">
+  const over = isOver(u);
+  const ringLabel = over ? '>100%' : fmtPct(u.pct);
+  const unitTxt = u.sku.unit === 'apps' ? T('apps') : unitLabel(u.sku.unit);
+  return `<div class="card sku-card ${u.quantity === null && !u.unlimited ? 'inactive' : ''}" data-sku="${esc(u.sku.id)}">
     <h3>${esc(u.sku.name)}</h3>
-    <div class="meta">${esc(unitLabel(u.sku.unit))} · ${u.sku.period === 'annual' ? 'annual' : 'point in time'} ${u.sku.quality === 'proxy' ? '<span class="badge proxy">estimate</span>' : ''}</div>
-    <div class="big">${fmt(u.current)} <small>/ ${u.quantity !== null ? fmt(u.quantity) : 'not set'}</small></div>
-    <div class="bar" role="img" aria-label="${fmtPct(u.pct)} of entitlement used"><span style="width:${pct}%;background:${barColor(u)}"></span></div>
-    <div style="display:flex;justify-content:space-between;align-items:center">${badge(u)}<span class="muted">${u.pct !== null ? fmtPct(u.pct) + ' used' : ''}</span></div>
+    <div class="meta">${esc(unitTxt)} · ${u.sku.period === 'annual' ? 'annual' : 'point in time'}${esc(appLimitText(u))} ${u.sku.quality === 'proxy' ? '<span class="badge proxy">estimate</span>' : ''}${u.includedIn ? `<span class="badge neutral" data-no-i18n>${esc(u.includedIn)}</span>` : ''}</div>
+    <div class="card-top">
+      <div class="big"><span data-count="${u.current}">${fmt(u.current)}</span> <small>/ ${qtyText(u)}</small></div>
+      ${FX.ring(u.pct, barColor(u), ringLabel + ' of entitlement used', { over })}
+    </div>
+    <div class="bar" role="img" aria-label="${ringLabel} of entitlement used"><span style="width:${pct}%;background:${barColor(u)}"></span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center">${badge(u)}<span class="${over ? 'over-text' : 'muted'}">${over ? esc(overLabel(u)) + ' · ' + fmtPct(u.pct) + ' ' + T('used') : (u.pct !== null ? fmtPct(u.pct) + ' ' + T('used') : '')}</span></div>
+    ${u.overLimitUsers ? `<div class="basis">${esc(T('{n} user(s) above the app limit', { n: fmt(u.overLimitUsers) }))}</div>` : ''}
     ${alertsHtml(u.alerts.filter(a => a.code !== 'PROXY'))}
     <div class="basis">${esc(u.basis)}${u.asOf ? ' · as of ' + esc(u.asOf) : ''}</div>
     <details><summary>How it is measured</summary><div class="basis">${esc(u.sku.measurement)}</div></details>
+    ${hasHist(u) ? `<details class="trend" data-sku="${esc(u.sku.id)}"><summary>Usage over time</summary><div class="chart-wrap sm"><canvas id="h-${esc(u.sku.id)}"></canvas></div></details>` : ''}
   </div>`;
+}
+
+/** Usage-over-time chart, drawn only when the section is opened (hidden by default). */
+function drawHistory(u, el) {
+  if (!el || el._drawn) return;
+  el._drawn = true;
+  const th = chartTheme(), c1 = th.s1, L = n => Math.round(n).toLocaleString(I18n.locale());
+  let labels, values;
+  if (u.annual) {
+    labels = u.annual.buckets.filter(b => b.state !== 'future').map(b => b.start);
+    values = u.annual.buckets.filter(b => b.state !== 'future').map(b => Math.round(b.value || 0));
+  } else {
+    labels = u.history.map(h => h.day); values = u.history.map(h => h.value);
+  }
+  const q = u.quantity;
+  const ds = [{ label: T('Usage'), data: values, borderColor: c1, backgroundColor: c1 + '22', fill: true, borderWidth: 2, pointRadius: values.length > 40 ? 0 : 3, pointBackgroundColor: c1, tension: 0.2 }];
+  if (q !== null && q !== undefined && !u.annual) ds.push({ label: T('Entitlement'), data: labels.map(() => q), borderColor: th.bad, borderWidth: 2, pointRadius: 0, borderDash: [4, 3] });
+  charts.push(new Chart(el, { type: 'line', data: { labels, datasets: ds },
+    options: { responsive: true, maintainAspectRatio: false, animation: FX.chartAnimation(), interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${L(c.parsed.y)}` } } },
+      scales: { x: { grid: { color: th.grid }, ticks: { color: th.text, maxTicksLimit: 8 } }, y: { beginAtZero: true, grid: { color: th.grid }, ticks: { color: th.text, callback: v => L(v) } } } } }));
 }
 
 function ociPanel(u) {
@@ -59,10 +95,10 @@ function ociPanel(u) {
   let html = `<h2>${esc(u.sku.name)}</h2>`;
   html += alertsHtml(u.alerts.filter(x => x.code !== 'PROXY'));
   html += `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:12px 0">
-    <div class="card"><div class="meta">Consumed so far</div><div class="big">${fmt(a.consumed)}</div><div class="basis">${fmtPct(a.consumedPct)} of ${fmt(a.quantity)} ${unitLabel(u.sku.unit)}</div></div>
-    <div class="card"><div class="meta">Average per month</div><div class="big">${fmt(a.avgMonthly)}</div><div class="basis">from complete months</div></div>
-    <div class="card"><div class="meta">Projected at term end</div><div class="big">${fmt(a.projectedEnd)}</div><div class="basis">${a.projectedPct !== null ? fmtPct(a.projectedPct) + ' of entitlement' : 'not enough data'}</div></div>
-    <div class="card"><div class="meta">Term</div><div class="big">${fmtPct(a.termProgressPct)}</div><div class="basis">${esc(a.termStart)} → ${esc(a.termEnd)}</div></div>
+    <div class="card"><div class="meta">Consumed so far</div><div class="big" data-count="${a.consumed}">${fmt(a.consumed)}</div><div class="basis">${u.quantity === null ? '' : fmtPct(a.consumedPct) + ' of ' + fmt(a.quantity) + ' ' + unitLabel(u.sku.unit)}</div></div>
+    <div class="card"><div class="meta">Average per month</div><div class="big" data-count="${a.avgMonthly ?? ""}">${fmt(a.avgMonthly)}</div><div class="basis">from complete months</div></div>
+    <div class="card"><div class="meta">Projected at term end</div><div class="big" data-count="${a.projectedEnd ?? ""}">${fmt(a.projectedEnd)}</div><div class="basis">${a.projectedPct !== null ? fmtPct(a.projectedPct) + ' of entitlement' : 'not enough data'}</div></div>
+    <div class="card"><div class="meta">${u.permanent ? T('Contract year (rolling)') : 'Term'}</div><div class="big">${fmtPct(a.termProgressPct)}</div><div class="basis">${esc(a.termStart)} → ${esc(a.termEnd)}</div></div>
   </div>`;
   html += `<div class="card"><div class="chart-wrap"><canvas id="c-${u.sku.id}"></canvas></div>
     <div class="legend"><span><i style="background:var(--series-1)"></i>Measured (cumulative)</span><span><i style="background:var(--series-1);opacity:.45"></i>Projected (cumulative)</span><span><i style="background:var(--bad)"></i>Entitlement</span></div></div>`;
@@ -97,34 +133,44 @@ function drawOci(u) {
       { label: T('Projected'), data: proj, borderColor: c1, backgroundColor: c1, borderWidth: 2, borderDash: [6, 4], pointRadius: 3, pointBackgroundColor: surface, pointBorderColor: c1, pointBorderWidth: 2, tension: 0 },
       { label: T('Entitlement'), data: labels.map(() => a.quantity), borderColor: bad, borderWidth: 2, pointRadius: 0, pointHitRadius: 0 },
     ] },
-    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+    options: { responsive: true, maintainAspectRatio: false, animation: FX.chartAnimation(), interaction: { mode: 'index', intersect: false },
       plugins: { legend: { display: false }, tooltip: { backgroundColor: surface, titleColor: th.text, bodyColor: th.text === '#666666' ? '#1d1d1f' : '#efefef', borderColor: grid, borderWidth: 1, padding: 10, callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y === null ? '—' : L(c.parsed.y)}` } } },
       scales: { x: { grid: { color: grid }, ticks: { color: txt } }, y: { beginAtZero: true, grid: { color: grid }, ticks: { color: txt, callback: v => L(v) }, title: { display: true, text: T('Cumulative'), color: txt } } } },
   }));
 }
 
+const isActive = u => u.quantity !== null || u.unlimited || u.current !== null;
+const familyActive = f => data.usage.some(u => (f === 'all' || u.sku.family === f) && (u.quantity !== null || u.unlimited));
+
 function render() {
   charts.forEach(c => c.destroy()); charts = [];
   const list = data.usage.filter(u => family === 'all' || u.sku.family === family);
-  const configured = list.filter(u => u.quantity !== null || u.current !== null);
-  const oci = configured.filter(u => u.annual);
+  const configured = list.filter(isActive);
+  const oci = configured.filter(u => u.annual && u.quantity !== null);
   document.getElementById('oci').innerHTML = oci.map(ociPanel).join('');
   oci.forEach(drawOci);
-  const rest = configured.filter(u => !u.annual);
+  const rest = configured.filter(u => !u.annual || u.quantity === null);
   const unconf = list.filter(u => !configured.includes(u));
-  let html = '';
+  let html = (data.warnings || []).length ? data.warnings.map(w => `<div class="banner warning"><span class="tag">Warning</span><span data-no-i18n>${esc(w.message)}</span></div>`).join('') : '';
   if (rest.length) html += `<h2>Usage vs entitlement</h2><div class="grid">${rest.map(skuCard).join('')}</div>`;
   if (!configured.length) html += `<div class="empty">No SKUs configured${family !== 'all' ? ' for this product family' : ''} yet.<br><br><a href="/entitlements">Add your purchased SKUs and quantities</a> to see usage here.</div>`;
-  if (unconf.length) html += `<details style="margin-top:28px"><summary>${unconf.length} catalog SKU(s) not configured</summary><div class="basis" style="margin-top:8px">${unconf.map(u => esc(u.sku.name)).join(' · ')}</div></details>`;
+  if (unconf.length) html += `<details style="margin-top:28px"><summary>${unconf.length} catalog SKU(s) not configured</summary><div class="basis" style="margin-top:8px" data-no-i18n>${unconf.map(u => esc(u.sku.name)).join(' · ')}</div></details>`;
   document.getElementById('cards').innerHTML = html;
+  const byId = new Map(data.usage.map(u => [u.sku.id, u]));
+  document.querySelectorAll('details.trend').forEach(d => d.addEventListener('toggle', () => { if (d.open) drawHistory(byId.get(d.dataset.sku), d.querySelector('canvas')); }));
+  document.querySelectorAll('#oci .grid, #cards .grid').forEach(g => g.classList.add('reveal-group'));
+  FX.countAll(document);
+  FX.arm(document);
 }
 
 let showTab = null;
 function renderTabs() {
   const present = new Set(data.usage.map(u => u.sku.family));
-  const tabs = FAMILIES.filter(([k]) => k === 'all' || present.has(k));
-  const bar = document.getElementById('tabsBar');
+  const all = FAMILIES.filter(([k]) => k === 'all' || present.has(k));
+  const act = all.filter(([k]) => k === 'all' || familyActive(k)), off = all.filter(([k]) => k !== 'all' && !familyActive(k));
+  const tabs = [...act, ...off];
   showTab = initTabs('tabsBar', tabs, id => { if (id !== family) { family = id; render(); } });
+  off.forEach(([k]) => { const b = document.querySelector(`#tabsBar .tab[data-id="${k}"]`); if (b) b.classList.add('inactive'); });
 }
 
 async function load() {

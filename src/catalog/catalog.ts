@@ -11,13 +11,22 @@ import { config } from '../config';
  */
 
 export type Family = 'wic' | 'oci' | 'oig' | 'o4aa' | 'opa' | 'platform' | 'suite';
-export type Unit = 'users' | 'amau' | 'tokens' | 'connections' | 'resource_units' | 'integrations' | 'flows' | 'servers';
+export type Unit = 'users' | 'amau' | 'tokens' | 'resource_units' | 'integrations' | 'flows' | 'apps';
 
 export type Source =
   | { type: 'inventory'; key: string; fallbackKey?: string } // latest daily snapshot of an inventory value
   | { type: 'amau' } // distinct users per contract month, summed over the contract year
   | { type: 'm2m' } // client-credentials access tokens per contract year
   | { type: 'manual' }; // entered by an admin (or filled by a configured probe)
+
+/** What a suite includes. qty: undefined = the suite quantity, 'half' = half of it, 'secondary' = the suite's second quantity
+ *  (the Customer Identity aMAU of a combined suite), a number = a fixed amount, 'unlimited' = no cap. */
+export interface BundleItem {
+  sku: string;
+  qty?: number | 'half' | 'secondary' | 'unlimited';
+  /** for Single Sign-On / Lifecycle Management: apps limit included (null = unlimited) */
+  appLimit?: number | null;
+}
 
 export interface Sku {
   id: string;
@@ -34,54 +43,70 @@ export interface Sku {
   addOnOfBase?: boolean;
   isBase?: boolean;
   notes?: string;
+  /** Not selectable in Entitlements. */
+  hidden?: boolean;
+  /** Derived metric of another SKU: its limit comes from that SKU's application limit (SSO apps per user, LCM OIN apps). */
+  companionOf?: string;
+  /** Application limits offered for this SKU in Entitlements (null = unlimited). */
+  appLimitOptions?: (number | null)[];
+  /** SKUs of the same group cannot be co-sold (a warning is shown when two are configured). */
+  group?: string;
+  /** Quantity cannot exceed the quantity of this other SKU (e.g. LCM <= Universal Directory). */
+  cappedBy?: string;
+  /** Inventory keys holding the number of users above an app limit: { limit: key } */
+  overLimitKeys?: Record<number, string>;
+  /** Measured only when INVENTORY_DEEP=true */
+  deep?: boolean;
+  /** Suites: components included. A suite is not shown as a separate SKU; its components are. */
+  bundle?: BundleItem[];
+  /** Suites with a second quantity (label of the field, unit of the secondary components) */
+  secondary?: { label: string; unit: Unit };
 }
 
 const UD_STATES = 'Active, Recovery, Locked Out, Password Expired or Suspended';
+const DEEP = ' Needs INVENTORY_DEEP=true (per-application user listing).';
 
 export const BUILTIN_SKUS: Sku[] = [
   // ---------------- Workforce Identity (WIC) ----------------
   { id: 'wic-ud', name: 'Universal Directory', family: 'wic', unit: 'users', period: 'point',
     source: { type: 'inventory', key: 'users.licensed' }, quality: 'direct',
     measurement: `Users in ${UD_STATES} status. Staged, Provisioned and Deprovisioned do not count.` },
-  { id: 'wic-sso', name: 'Single Sign-On', family: 'wic', unit: 'users', period: 'point',
+  { id: 'wic-sso', name: 'Single Sign-On', family: 'wic', unit: 'users', period: 'point', appLimitOptions: [null, 5, 10],
     source: { type: 'inventory', key: 'users.sso_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
-    measurement: 'Active users with at least one application assigned (personal apps excluded). Without INVENTORY_DEEP the value falls back to all licensed users (upper bound).' },
-  { id: 'wic-asso', name: 'Adaptive Single Sign-On', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'inventory', key: 'users.sso_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
-    measurement: 'Same activation as Single Sign-On, plus contextual access policies. SSO and Adaptive SSO cannot be co-sold.' },
-  { id: 'wic-sso-5', name: 'Single Sign-On (5 app limit)', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'inventory', key: 'users.sso_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
-    measurement: 'SSO activation for users limited to 5 applications.' },
-  { id: 'wic-sso-10', name: 'Single Sign-On (10 app limit)', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'inventory', key: 'users.sso_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
-    measurement: 'SSO activation for users limited to 10 applications.' },
-  { id: 'wic-mfa', name: 'Multi-Factor Authentication', family: 'wic', unit: 'users', period: 'point',
+    measurement: 'Registered users with at least one application assigned (personal apps and Okta first-party apps excluded). Without INVENTORY_DEEP the value falls back to all licensed users (upper bound). Set the application limit (unlimited, 5 or 10) in Entitlements: the 5 and 10 app variants differ only in the number of apps each user may have.' },
+  { id: 'wic-sso-apps', name: 'Single Sign-On - applications per user', family: 'wic', unit: 'apps', period: 'point', hidden: true, companionOf: 'wic-sso', deep: true,
+    overLimitKeys: { 5: 'users.sso_apps_gt5', 10: 'users.sso_apps_gt10' },
+    source: { type: 'inventory', key: 'users.sso_apps_max' }, quality: 'proxy',
+    measurement: 'Highest number of applications assigned to a single user. The 5 / 10 app limit of the Single Sign-On SKU applies per user (not to the organization total); the number of users above the limit is reported when there is one.' + DEEP },
+  { id: 'wic-mfa', name: 'Multi-Factor Authentication (MFA)', family: 'wic', unit: 'users', period: 'point', group: 'wic-mfa',
     source: { type: 'manual' }, quality: 'manual',
-    measurement: 'Users enrolled in at least one paid authenticator. Not derivable from the System Log; enter manually or configure an inventory probe.' },
-  { id: 'wic-amfa', name: 'Adaptive MFA', family: 'wic', unit: 'users', period: 'point',
+    measurement: 'Users that must verify with an additional authenticator. Standalone MFA includes Single Sign-On to 5 apps. Not derivable from the System Log; enter manually.' },
+  { id: 'wic-amfa', name: 'Adaptive MFA (AMFA)', family: 'wic', unit: 'users', period: 'point', group: 'wic-mfa',
     source: { type: 'manual' }, quality: 'manual',
-    measurement: 'MFA activation plus adaptive policies. MFA and Adaptive MFA cannot be co-sold.' },
-  { id: 'wic-lcm', name: 'Lifecycle Management', family: 'wic', unit: 'users', period: 'point',
+    measurement: 'MFA plus contextual policies (device, network, risk signals). It includes everything in MFA: MFA and Adaptive MFA cannot be co-sold, so configure only the one you own.' },
+  { id: 'wic-lcm', name: 'Lifecycle Management', family: 'wic', unit: 'users', period: 'point', group: 'wic-lcm', appLimitOptions: [null, 1], cappedBy: 'wic-ud',
     source: { type: 'inventory', key: 'users.provisioning_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
-    measurement: 'Unique users across apps configured for provisioning (SCIM/OPP/on-prem). Falls back to licensed users (upper bound) without INVENTORY_DEEP.' },
-  { id: 'wic-alcm', name: 'Advanced Lifecycle Management', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'inventory', key: 'users.provisioning_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
-    measurement: 'Lifecycle Management plus any configured LCM feature (SCIM App Wizard, access request workflows, self-service registration, Org2Org).' },
-  { id: 'wic-lcm-sourcing', name: 'Lifecycle Management, Advanced Sourcing', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'manual' }, quality: 'manual',
-    measurement: 'Registered users assigned to an OIN app with profile mastering configured (1 OIN app included).' },
-  { id: 'wic-api-am', name: 'API Access Management', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'manual' }, quality: 'manual',
-    measurement: 'Users assigned to OIDC apps covered by a custom authorization server access policy.' },
-  { id: 'wic-device-access', name: 'Okta Device Access', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'manual' }, quality: 'manual', measurement: 'See the public Product Subscription Reference Guide.' },
+    measurement: 'Unique users across apps configured for provisioning. Set the application limit (unlimited or 1 OIN app) in Entitlements. Falls back to licensed users (upper bound) without INVENTORY_DEEP.' },
+  { id: 'wic-lcm-apps', name: 'Lifecycle Management - OIN applications', family: 'wic', unit: 'apps', period: 'point', hidden: true, companionOf: 'wic-lcm', deep: true,
+    source: { type: 'inventory', key: 'apps.lcm_oin_in_use' }, quality: 'proxy',
+    measurement: 'Distinct integrations (several tenants of the same app count as one) with provisioning features and at least one assigned user. Custom integrations (SCIM, on-prem, Org2Org) are not OIN apps but cannot be told apart here.' + DEEP },
+  { id: 'wic-api-am-hi', name: 'Human Identity API Access Management', family: 'wic', unit: 'users', period: 'point', cappedBy: 'wic-sso', deep: true,
+    source: { type: 'inventory', key: 'users.api_am_assigned' }, quality: 'proxy',
+    measurement: 'Users assigned to OIDC apps covered by an active access policy of a custom authorization server (human flows). Requires Single Sign-On: the quantity cannot exceed the SSO quantity. Client credentials and on-behalf-of flows are NHI Authentication Tokens.' + DEEP },
+  { id: 'wic-api-am-legacy', name: 'API Access Management (legacy)', family: 'wic', unit: 'users', period: 'point', cappedBy: 'wic-sso', deep: true,
+    source: { type: 'inventory', key: 'users.api_am_assigned' }, quality: 'proxy',
+    measurement: 'Legacy SKU for existing customers: same measurement as Human Identity API Access Management.' + DEEP },
+  { id: 'wic-device-access', name: 'Okta Device Access', family: 'wic', unit: 'users', period: 'point', deep: true,
+    source: { type: 'inventory', key: 'users.oda_assigned' }, quality: 'proxy',
+    measurement: 'Users assigned to the Okta Device Access application(s) (applications whose name or label matches INVENTORY_ODA_APP_PATTERN). Requires Single Sign-On or MFA.' + DEEP },
   { id: 'wic-itp', name: 'Identity Threat Protection', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'manual' }, quality: 'manual', measurement: 'See the public Product Subscription Reference Guide.' },
+    source: { type: 'manual' }, quality: 'manual', measurement: 'Not derivable from the Okta API; enter the value manually.' },
   { id: 'wic-ispm', name: 'Identity Security Posture Management', family: 'wic', unit: 'integrations', period: 'point',
     source: { type: 'manual' }, quality: 'manual', measurement: 'Number of ISPM integrations (limits depend on the Order Form).' },
-  { id: 'wic-access-gateway', name: 'Access Gateway', family: 'wic', unit: 'users', period: 'point',
-    source: { type: 'manual' }, quality: 'manual', measurement: 'See the public Product Subscription Reference Guide.' },
-  { id: 'wic-workflows', name: 'Workflows (Workforce)', family: 'wic', unit: 'flows', period: 'point',
+  { id: 'wic-access-gateway', name: 'Access Gateway', family: 'wic', unit: 'users', period: 'point', cappedBy: 'wic-sso', deep: true,
+    source: { type: 'inventory', key: 'users.oag_assigned' }, quality: 'proxy',
+    measurement: 'Users assigned to applications published through Access Gateway (applications whose name or label matches INVENTORY_OAG_APP_PATTERN). Requires Single Sign-On: the quantity cannot exceed the SSO quantity.' + DEEP },
+  { id: 'wic-workflows', name: 'Workflows (Workforce)', family: 'wic', unit: 'flows', period: 'point', group: 'wic-workflows',
     source: { type: 'manual' }, quality: 'manual',
     measurement: 'Starter 5 / Light 50 / Medium 150 / Maximum flows. Activation is measured in users; adoption in active flows.' },
 
@@ -89,10 +114,10 @@ export const BUILTIN_SKUS: Sku[] = [
   { id: 'oig-access-governance', name: 'OIG - Access Governance', family: 'oig', unit: 'users', period: 'point',
     source: { type: 'inventory', key: 'users.licensed' }, quality: 'proxy',
     measurement: `Users in ${UD_STATES} status in an org where Access Governance (Access Requests, Access Certifications, Reporting) is enabled. Measured here as licensed users (upper bound).` },
-  { id: 'oig-lifecycle', name: 'OIG - Lifecycle Management', family: 'oig', unit: 'users', period: 'point',
+  { id: 'oig-lifecycle', name: 'OIG - Lifecycle Management', family: 'oig', unit: 'users', period: 'point', group: 'wic-lcm',
     source: { type: 'inventory', key: 'users.provisioning_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
     measurement: 'Lifecycle Management activation, sold as part of OIG.' },
-  { id: 'oig-workflows', name: 'OIG - Workflows', family: 'oig', unit: 'users', period: 'point',
+  { id: 'oig-workflows', name: 'OIG - Workflows', family: 'oig', unit: 'users', period: 'point', group: 'wic-workflows',
     source: { type: 'inventory', key: 'users.licensed' }, quality: 'proxy',
     measurement: 'Users in an active status in an org with at least one active workflow. Flow limits: Light 50 / Medium 150 / Maximum.' },
 
@@ -105,15 +130,6 @@ export const BUILTIN_SKUS: Sku[] = [
   { id: 'o4aa-users', name: 'Okta for AI Agents (per user)', family: 'o4aa', unit: 'users', period: 'point',
     source: { type: 'manual' }, quality: 'manual',
     measurement: 'A user activates a license once assigned to a registered AI agent in Okta. Discovery of shadow AI does not activate a license. Not derivable from the System Log; enter manually or configure a probe.' },
-  { id: 'o4aa-connections', name: 'Okta for AI Agents (per connection, legacy)', family: 'o4aa', unit: 'connections', period: 'point',
-    source: { type: 'manual' }, quality: 'manual',
-    measurement: 'Legacy SKU. Agent-to-Identity Connections: unique association between an active AI agent and an active user (a user tied to two agents counts 2). Limits: 1 custom authorization server, 2 ID-JAG tokens/sec per agent.' },
-  { id: 'o4aa-advanced-connections', name: 'Okta for AI Agents - Advanced (per connection, legacy)', family: 'o4aa', unit: 'connections', period: 'point',
-    source: { type: 'manual' }, quality: 'manual',
-    measurement: 'Legacy SKU, same measurement as the base per-connection SKU. Limits: up to 25 custom authorization servers, 7 ID-JAG tokens/sec per agent.' },
-  { id: 'o4aa-authz-servers', name: 'Custom authorization servers (legacy O4AA limit check)', family: 'o4aa', unit: 'servers', period: 'point',
-    source: { type: 'inventory', key: 'authservers.custom' }, quality: 'direct',
-    measurement: 'Custom authorization servers in the org. Legacy per-connection SKUs allow 1 (base) or 25 (Advanced).' },
 
   // ---------------- Customer Identity (OCI) ----------------
   { id: 'oci-enterprise', name: 'Customer Identity - Enterprise (base)', family: 'oci', unit: 'amau', period: 'annual',
@@ -122,18 +138,18 @@ export const BUILTIN_SKUS: Sku[] = [
   { id: 'oci-one-app', name: 'Customer Identity - One App (base, retired)', family: 'oci', unit: 'amau', period: 'annual',
     source: { type: 'amau' }, quality: 'direct', isBase: true,
     measurement: 'Same aMAU measurement as Enterprise; one production app with up to 5 OIDC clients.' },
-  { id: 'oci-mfa', name: 'Customer Identity - MFA', family: 'oci', unit: 'amau', period: 'annual',
+  { id: 'oci-mfa', name: 'Customer Identity - MFA', family: 'oci', unit: 'amau', period: 'annual', group: 'oci-mfa',
     source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true,
-    measurement: 'aMAU add-on. Measured here with the base aMAU (no per-factor filter); MFA/Adaptive MFA overlap is not modelled.' },
-  { id: 'oci-amfa', name: 'Customer Identity - Adaptive MFA', family: 'oci', unit: 'amau', period: 'annual',
-    source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true, measurement: 'aMAU add-on (see MFA).' },
-  { id: 'oci-sso', name: 'Customer Identity - Single Sign-On', family: 'oci', unit: 'amau', period: 'annual',
-    source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true, measurement: 'aMAU add-on.' },
+    measurement: 'aMAU add-on. Measured here with the base aMAU (no per-factor filter). MFA and Adaptive MFA cannot be co-sold.' },
+  { id: 'oci-amfa', name: 'Customer Identity - Adaptive MFA', family: 'oci', unit: 'amau', period: 'annual', group: 'oci-mfa',
+    source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true, measurement: 'aMAU add-on: MFA plus contextual policies (see MFA).' },
+  { id: 'oci-sso', name: 'Customer Identity - Single Sign-On', family: 'oci', unit: 'amau', period: 'annual', appLimitOptions: [null, 5, 10],
+    source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true, measurement: 'aMAU add-on. OIN app limit (unlimited, 5 or 10) is informational.' },
   { id: 'oci-lcm', name: 'Customer Identity - Lifecycle Management', family: 'oci', unit: 'amau', period: 'annual',
     source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true, measurement: 'aMAU add-on.' },
   { id: 'oci-api-am', name: 'Customer Identity - API Access Management', family: 'oci', unit: 'amau', period: 'annual',
     source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true,
-    measurement: 'aMAU add-on; the first default custom authorization server is included in the base SKU.' },
+    measurement: 'aMAU add-on for human flows on additional (non-default) custom authorization servers; the first default custom authorization server is included in the base SKU.' },
   { id: 'oci-inbound-federation', name: 'Customer Identity - Inbound Federation', family: 'oci', unit: 'amau', period: 'annual',
     source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true, measurement: 'aMAU add-on for sign-ins through an external identity provider.' },
   { id: 'oci-directory-integration', name: 'Customer Identity - Directory Integration', family: 'oci', unit: 'amau', period: 'annual',
@@ -142,32 +158,88 @@ export const BUILTIN_SKUS: Sku[] = [
     source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true, measurement: 'aMAU add-on (Light 50 / Medium 150 / Maximum flows).' },
   { id: 'oci-oig', name: 'Customer Identity - Okta Identity Governance', family: 'oci', unit: 'amau', period: 'annual',
     source: { type: 'amau' }, quality: 'proxy', addOnOfBase: true, measurement: 'aMAU add-on extending OIG to external users.' },
-  { id: 'oci-m2m', name: 'Platform - Machine to Machine Tokens', family: 'oci', unit: 'tokens', period: 'annual',
-    source: { type: 'm2m' }, quality: 'direct',
-    measurement: 'Client-credentials access tokens minted per contract year (event app.oauth2.token.grant.access_token / app.oauth2.as.token.grant.access_token with grant type client_credentials).' },
-  { id: 'platform-dynamicscale', name: 'DynamicScale', family: 'platform', unit: 'users', period: 'point',
-    source: { type: 'manual' }, quality: 'manual', measurement: 'Rate-limit capacity add-on; not part of activation measurement.' },
 
-  // ---------------- Workforce Identity Suites (legacy) ----------------
-  { id: 'suite-professional-o4aa', name: 'Professional Suite with Okta for AI Agents', family: 'suite', unit: 'users', period: 'point',
-    source: { type: 'inventory', key: 'users.licensed' }, quality: 'direct',
-    measurement: 'User IDs in an Active status. Includes 0.5 OPA Resource Unit and up to 1 Agent-to-Identity Connection per user per month.' },
-  { id: 'suite-enterprise-o4aa', name: 'Enterprise Suite with Okta for AI Agents', family: 'suite', unit: 'users', period: 'point',
-    source: { type: 'inventory', key: 'users.licensed' }, quality: 'direct',
-    measurement: 'User IDs in an Active status. Includes 0.5 OPA Resource Unit per user, up to 1 Agent-to-Identity Connection per user, 100,000 M2M tokens per year.' },
+  // ---------------- Platform (tokens) ----------------
+  { id: 'plat-nhi-tokens', name: 'Platform - NHI Authentication Tokens', family: 'platform', unit: 'tokens', period: 'annual',
+    source: { type: 'm2m' }, quality: 'proxy',
+    measurement: 'Tokens for non-human flows, per contract year. Counted here: client-credentials access tokens (System Log). On-behalf-of token exchange is not counted separately, so the value is a lower bound when that flow is used. Same SKU for Workforce and Customer Identity.' },
+  { id: 'oci-m2m', name: 'Platform - Machine to Machine Tokens (legacy)', family: 'platform', unit: 'tokens', period: 'annual',
+    source: { type: 'm2m' }, quality: 'direct',
+    measurement: 'Legacy SKU. Client-credentials access tokens minted per contract year (event app.oauth2.token.grant.access_token / app.oauth2.as.token.grant.access_token with grant type client_credentials).' },
+
+  // ---------------- Suites (bundles: components are added automatically, see Entitlements) ----------------
+  ...suites(),
 ];
 
+/**
+ * Suites as described in the public Product Subscription Reference Guide (no prices). Extra or customer-specific
+ * suites can still be added in the git-ignored config/local/catalog.extra.json.
+ */
+function suites(): Sku[] {
+  const wf = (id: string, name: string, bundle: BundleItem[]): Sku => ({
+    id, name, family: 'suite', unit: 'users', period: 'point', group: 'suite', source: { type: 'manual' }, quality: 'direct', bundle,
+    measurement: 'User IDs in an Active status; every user of the org activates the suite. Suites cannot be co-sold with each other, and products already included cannot be bought alongside.',
+  });
+  const base = (workflows: number | 'unlimited'): BundleItem[] => [
+    { sku: 'wic-ud' }, { sku: 'wic-sso', appLimit: null }, { sku: 'wic-workflows', qty: workflows },
+  ];
+  const core: BundleItem[] = [...base(5), { sku: 'wic-amfa' }, { sku: 'wic-lcm', appLimit: null }];
+  const essentials: BundleItem[] = [...core.filter(b => b.sku !== 'wic-workflows'), { sku: 'wic-workflows', qty: 50 }, { sku: 'oig-access-governance' }, { sku: 'opa-resource-units', qty: 1 }];
+  const professional: BundleItem[] = [...core.filter(b => b.sku !== 'wic-workflows'), { sku: 'wic-workflows', qty: 'unlimited' }, { sku: 'oig-access-governance' },
+    { sku: 'opa-resource-units', qty: 'half' }, { sku: 'wic-device-access' }, { sku: 'wic-itp' }, { sku: 'wic-ispm', qty: 2 }];
+  const enterprise: BundleItem[] = [...professional.filter(b => b.sku !== 'wic-ispm'), { sku: 'wic-ispm', qty: 50 },
+    { sku: 'wic-api-am-legacy' }, { sku: 'wic-access-gateway' }, { sku: 'oci-m2m', qty: 100000 }];
+  const ci = (id: string, name: string, extra: BundleItem[]): Sku => ({
+    id, name, family: 'suite', unit: 'amau', period: 'annual', group: 'suite', source: { type: 'manual' }, quality: 'direct',
+    bundle: [{ sku: 'oci-enterprise' }, { sku: 'oci-mfa' }, { sku: 'oci-sso', appLimit: null }, ...extra],
+    measurement: 'Annual monthly active users; every aMAU of the org activates the suite.',
+  });
+  // Workforce suites combined with Customer Identity: the suite quantity is the number of workforce users,
+  // the second quantity is the Customer Identity aMAU (the 'secondary' bundle items).
+  const sec = (sku: string, extra: Partial<BundleItem> = {}): BundleItem => ({ sku, qty: 'secondary', ...extra });
+  const ciB2c: BundleItem[] = [sec('oci-enterprise'), sec('oci-inbound-federation'), sec('oci-sso', { appLimit: null }), sec('oci-workflows'), sec('oci-mfa')];
+  const ciB2b: BundleItem[] = [sec('oci-enterprise'), sec('oci-inbound-federation'), sec('oci-sso', { appLimit: null }), sec('oci-oig'), sec('oci-lcm', { appLimit: null }),
+    sec('oci-workflows'), sec('oci-directory-integration'), sec('oci-amfa')];
+  const combo = (id: string, name: string, wfItems: BundleItem[], ciItems: BundleItem[]): Sku => ({
+    ...wf(id, name, [...wfItems, ...ciItems]), secondary: { label: 'Customer Identity aMAU', unit: 'amau' },
+    measurement: 'Workforce part: User IDs in an Active status. Customer Identity part: annual monthly active users, entered as the second quantity.',
+  });
+  const entB2bExtra: BundleItem[] = [sec('oci-api-am')];
+  return [
+    wf('suite-starter-amfa', 'Starter with Adaptive MFA Suite', [...base(5), { sku: 'wic-amfa' }]),
+    combo('suite-pro-oci-b2c', 'Professional Suite with Customer Identity B2C', professional, ciB2c),
+    combo('suite-pro-oci-b2b', 'Professional Suite with Customer Identity B2B', professional, ciB2b),
+    combo('suite-ent-oci-b2c', 'Enterprise Suite with Customer Identity B2C', enterprise, ciB2c),
+    combo('suite-ent-oci-b2b', 'Enterprise Suite with Customer Identity B2B', enterprise, [...ciB2b, ...entB2bExtra]),
+    wf('suite-starter', 'Starter Suite', [...base(5), { sku: 'wic-mfa' }]),
+    wf('suite-core-essentials', 'Core Essentials Suite', core),
+    wf('suite-essentials', 'Essentials Suite', essentials),
+    wf('suite-professional', 'Professional Suite', professional),
+    wf('suite-enterprise', 'Enterprise Suite', enterprise),
+    ci('suite-ci-b2c', 'Customer Identity B2C Suite', [{ sku: 'oci-workflows' }]),
+    ci('suite-ci-b2b', 'Customer Identity B2B Suite', [{ sku: 'oci-inbound-federation' }, { sku: 'oci-oig' }, { sku: 'oci-lcm', appLimit: 5 }, { sku: 'oci-workflows' }]),
+  ];
+}
+
 let cached: Sku[] | null = null;
+let extraCount = 0;
+
+/** Catalog sources (for the read-only Settings page). */
+export function catalogInfo() {
+  loadCatalog();
+  return { builtin: BUILTIN_SKUS.length, extra: extraCount, extraPath: config.catalogExtraPath };
+}
 
 export function loadCatalog(force = false): Sku[] {
   if (cached && !force) return cached;
+  extraCount = 0;
   const byId = new Map(BUILTIN_SKUS.map(s => [s.id, s]));
   try {
     if (fs.existsSync(config.catalogExtraPath)) {
       const extra = JSON.parse(fs.readFileSync(config.catalogExtraPath, 'utf8'));
       if (Array.isArray(extra)) {
         for (const s of extra) {
-          if (s && typeof s.id === 'string' && typeof s.name === 'string') byId.set(s.id, { ...byId.get(s.id), ...s } as Sku);
+          if (s && typeof s.id === 'string' && typeof s.name === 'string') { byId.set(s.id, { ...byId.get(s.id), ...s } as Sku); extraCount++; }
         }
       }
     }

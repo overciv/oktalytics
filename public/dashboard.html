@@ -454,7 +454,7 @@
     <div id="header"></div>
 
     <div class="container">
-        <h1>Monitor Your Identity Health</h1>
+        <h1 class="hero-title">Monitor Your Identity Health</h1>
         <p class="subtitle">Real-time insights into authentication patterns, security metrics, and user behavior across your Okta tenant</p>
         
         <div id="cacheInfo" class="cache-info" style="display: none;"></div>
@@ -466,7 +466,6 @@
                 </select>
             </span>
             <button id="fetchBtn" onclick="fetchMetrics()" style="display:none">Refresh Data</button>
-            <button id="clearCacheBtn" class="secondary-btn" onclick="clearCache()" style="display:none">Reset &amp; Re-collect</button>
             <button class="secondary-btn" onclick="exportCsv()">Export CSV</button>
             <button class="secondary-btn" id="toggleChartsBtn" onclick="toggleCharts()">Hide Charts</button>
             <button id="periodDailyBtn" onclick="setPeriod('daily')">Daily</button>
@@ -743,6 +742,7 @@
 
     <script src="/i18n.js"></script>
     <script src="/common.js"></script>
+    <script src="/fx.js"></script>
     <script>
         let usersChart, mfaChart, authTimeChart, successfulLoginsChart, failedPasswordsChart, failedMFAChart;
         let loginAbandonmentsChart, fastPassEnrollmentsChart, fastPassUsersChart, fastPassDevicesChart, biometricUsersChart;
@@ -760,8 +760,9 @@
             return {
                 responsive: true,
                 maintainAspectRatio: true,
+                animation: FX.chartAnimation(),
                 interaction: { mode: 'index', intersect: false },
-                elements: { point: { radius: 2, hoverRadius: 5 }, line: { tension: 0.25, borderWidth: 2 } },
+                elements: { point: { radius: 2, hoverRadius: 5 }, line: { tension: 0.25, borderWidth: 2, cubicInterpolationMode: 'monotone' } },
                 plugins: {
                     legend: { display: false },
                     tooltip: { backgroundColor: th.surface, titleColor: dark ? '#efefef' : '#1d1d1f', bodyColor: dark ? '#efefef' : '#1d1d1f', borderColor: th.grid, borderWidth: 1, padding: 10,
@@ -873,7 +874,6 @@
             if (window.currentUser && window.currentUser.isAdmin) {
                 userIsAdmin = true;
                 document.getElementById('fetchBtn').style.display = '';
-                document.getElementById('clearCacheBtn').style.display = '';
             }
         }
 
@@ -991,27 +991,6 @@
             const seconds = elapsedSeconds % 60;
             document.getElementById('elapsedTime').textContent = 
                 minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
-        }
-
-        async function clearCache() {
-            if (!confirm('Reset the collection cursor? The next run re-collects the whole window; stored history is kept.')) {
-                return;
-            }
-
-            try {
-                const response = await fetch('/api/clear-cache', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ appId: selectedAppId })
-                });
-
-                await response.json();
-                document.getElementById('metricsContainer').style.display = 'none';
-                await loadCachedData();
-            } catch (error) {
-                console.error('Error clearing cache:', error);
-                alert('Failed to clear cache: ' + error.message);
-            }
         }
 
         function setPeriod(period) {
@@ -1326,46 +1305,90 @@
             });
         }
 
+        // Sparklines under each KPI, activity heatmap, staggered reveal
+        const SPARK = { uniqueUsers: 'uniqueUsers', successfulLogins: 'successfulLogins', failedPasswords: 'failedPasswords', failedMFA: 'failedMFA',
+            loginAbandonments: 'loginAbandonments', mfaAbandonments: 'mfaAbandonments', fastPassEnrollments: 'fastPassEnrollments',
+            fastPassAuthUsers: 'fastPassAuthUsers', fastPassDevices: 'fastPassDevices', fastPassAuths: 'fastPassAuths', biometricUsers: 'biometricUsers',
+            emailSuccess: 'emailDeliverySuccess', emailFailure: 'emailDeliveryFailure', emailDropped: 'emailDropped', emailBounced: 'emailBounced',
+            emailSpam: 'emailSpam', emailUnsubscribed: 'emailUnsubscribed', totalM2mTokens: 'm2mTokens' };
+        const NEGATIVE = new Set(['failedPasswords', 'failedMFA', 'loginAbandonments', 'mfaAbandonments', 'emailFailure', 'emailDropped', 'emailBounced', 'emailSpam']);
+        let hmField = 'successfulLogins';
+        const HM_FIELDS = [['successfulLogins', 'Successful Logins'], ['uniqueUsers', 'Unique Users'], ['failedPasswords', 'Failed Passwords']];
+        function decorateCards(daily) {
+            Object.entries(SPARK).forEach(([id, f]) => FX.spark(document.getElementById(id)?.closest('.metric-card'), daily.map(x => x[f]), { color: NEGATIVE.has(id) ? 'var(--series-2)' : undefined }));
+            renderHeatmap(daily);
+            document.querySelectorAll('.metrics-summary').forEach(e => e.classList.add('reveal-group'));
+            FX.arm(document);
+        }
+        function renderHeatmap(daily) {
+            let card = document.getElementById('hmCard');
+            if (!card) {
+                card = document.createElement('div'); card.id = 'hmCard'; card.className = 'hm-card';
+                card.innerHTML = '<div class="hm-head"><h2>Daily activity</h2><div class="hm-chips" id="hmChips"></div></div><div id="hmBody"></div>';
+                const sum = document.querySelector('#section-auth-content .metrics-summary');
+                if (!sum) return;
+                sum.insertAdjacentElement('afterend', card);
+            }
+            const chips = document.getElementById('hmChips');
+            chips.innerHTML = HM_FIELDS.map(([f, label]) => `<button type="button" class="hm-chip${f === hmField ? ' active' : ''}" data-f="${f}">${label}</button>`).join('');
+            chips.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { hmField = b.dataset.f; renderHeatmap(daily); }));
+            const series = daily.map(x => ({ date: x.date, value: x[hmField] || 0 }));
+            const body = document.getElementById('hmBody');
+            body.innerHTML = '<div class="hm-body"><div id="hmMap"></div><div class="hm-stats" id="hmStats"></div></div>';
+            FX.heatmap(document.getElementById('hmMap'), series, { label: 'Daily activity' });
+            const total = series.reduce((s, x) => s + x.value, 0);
+            const peak = series.reduce((m, x) => (x.value > m.value ? x : m), series[0] || { date: '', value: 0 });
+            const L = I18n.locale();
+            const pd = peak.date ? new Intl.DateTimeFormat(L, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(peak.date + 'T00:00:00Z')) : '–';
+            document.getElementById('hmStats').innerHTML =
+                `<div><span class="k">Total</span><span class="v">${total.toLocaleString(L)}</span></div>` +
+                `<div><span class="k">Daily average</span><span class="v">${Math.round(total / Math.max(1, series.length)).toLocaleString(L)}</span></div>` +
+                `<div><span class="k">Peak day</span><span class="v" data-no-i18n>${pd}</span><span class="sub" data-no-i18n>${peak.value.toLocaleString(L)}</span></div>`;
+        }
+        window.addEventListener('langchange', () => { if (currentDailyData) renderHeatmap(currentDailyData); });
+        window.addEventListener('themechange', () => { if (currentDailyData) renderHeatmap(currentDailyData); });
+
         function displayMetrics(metrics, logsProcessed, timestamp) {
             currentDailyData = metrics.dailyData;
 
-            document.getElementById('uniqueUsers').textContent = metrics.totalUniqueUsers.toLocaleString(I18n.locale());
-            document.getElementById('successfulLogins').textContent = metrics.totalSuccessfulLogins.toLocaleString(I18n.locale());
-            document.getElementById('failedPasswords').textContent = metrics.totalFailedPasswords.toLocaleString(I18n.locale());
-            document.getElementById('failedMFA').textContent = metrics.totalFailedMFA.toLocaleString(I18n.locale());
-            document.getElementById('loginAbandonments').textContent = metrics.totalLoginAbandonments.toLocaleString(I18n.locale());
-            document.getElementById('mfaAbandonments').textContent = metrics.totalMfaAbandonments.toLocaleString(I18n.locale());
-            document.getElementById('inactiveUsers').textContent = metrics.inactiveUsers.toLocaleString(I18n.locale());
+            FX.num('uniqueUsers', metrics.totalUniqueUsers);
+            FX.num('successfulLogins', metrics.totalSuccessfulLogins);
+            FX.num('failedPasswords', metrics.totalFailedPasswords);
+            FX.num('failedMFA', metrics.totalFailedMFA);
+            FX.num('loginAbandonments', metrics.totalLoginAbandonments);
+            FX.num('mfaAbandonments', metrics.totalMfaAbandonments);
+            FX.num('inactiveUsers', metrics.inactiveUsers);
             document.getElementById('avgAuthTime').textContent = metrics.overallAvgAuthTime.toFixed(2);
 
-            document.getElementById('fastPassEnrollments').textContent = metrics.totalFastPassEnrollments.toLocaleString(I18n.locale());
-            document.getElementById('fastPassAuthUsers').textContent = metrics.totalFastPassAuthUsers.toLocaleString(I18n.locale());
-            document.getElementById('fastPassDevices').textContent = metrics.totalFastPassDevices.toLocaleString(I18n.locale());
-            document.getElementById('fastPassAuths').textContent = metrics.totalFastPassAuths.toLocaleString(I18n.locale());
+            FX.num('fastPassEnrollments', metrics.totalFastPassEnrollments);
+            FX.num('fastPassAuthUsers', metrics.totalFastPassAuthUsers);
+            FX.num('fastPassDevices', metrics.totalFastPassDevices);
+            FX.num('fastPassAuths', metrics.totalFastPassAuths);
 
-            document.getElementById('biometricUsers').textContent = metrics.totalBiometricUsers.toLocaleString(I18n.locale());
+            FX.num('biometricUsers', metrics.totalBiometricUsers);
             const biometricRate = metrics.totalFastPassAuthUsers > 0
                 ? ((metrics.totalBiometricUsers / metrics.totalFastPassAuthUsers) * 100).toFixed(1)
                 : '0.0';
             document.getElementById('biometricRate').textContent = biometricRate;
 
-            document.getElementById('emailSuccess').textContent = metrics.totalEmailSuccess.toLocaleString(I18n.locale());
-            document.getElementById('emailFailure').textContent = metrics.totalEmailFailure.toLocaleString(I18n.locale());
-            document.getElementById('emailDropped').textContent = metrics.totalEmailDropped.toLocaleString(I18n.locale());
-            document.getElementById('emailBounced').textContent = metrics.totalEmailBounced.toLocaleString(I18n.locale());
-            document.getElementById('emailSpam').textContent = metrics.totalEmailSpam.toLocaleString(I18n.locale());
-            document.getElementById('emailUnsubscribed').textContent = metrics.totalEmailUnsubscribed.toLocaleString(I18n.locale());
+            FX.num('emailSuccess', metrics.totalEmailSuccess);
+            FX.num('emailFailure', metrics.totalEmailFailure);
+            FX.num('emailDropped', metrics.totalEmailDropped);
+            FX.num('emailBounced', metrics.totalEmailBounced);
+            FX.num('emailSpam', metrics.totalEmailSpam);
+            FX.num('emailUnsubscribed', metrics.totalEmailUnsubscribed);
             const totalEmails = metrics.totalEmailSuccess + metrics.totalEmailFailure;
             const emailSuccessRate = totalEmails > 0
                 ? ((metrics.totalEmailSuccess / totalEmails) * 100).toFixed(1)
                 : '0.0';
             document.getElementById('emailSuccessRate').textContent = emailSuccessRate;
 
-            document.getElementById('totalM2mTokens').textContent = (metrics.totalM2mTokens || 0).toLocaleString(I18n.locale());
+            FX.num('totalM2mTokens', (metrics.totalM2mTokens || 0));
 
             document.getElementById('lastUpdated').textContent = new Date(timestamp).toLocaleString(I18n.locale());
-            document.getElementById('logsProcessed').textContent = logsProcessed.toLocaleString(I18n.locale());
+            FX.num('logsProcessed', logsProcessed);
 
+            decorateCards(metrics.dailyData);
             setupTabs();
             renderCharts(metrics.dailyData);
         }

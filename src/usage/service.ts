@@ -1,6 +1,7 @@
 import type { Db } from '../db';
 import { Sku, loadCatalog, getSku } from '../catalog/catalog';
-import { computeAnnual, AnnualResult, Alert } from './annual';
+import { computeAnnual, AnnualResult, Alert, addMonthsClamped } from './annual';
+import { expandEntitlements, entitlementWarnings, EffectiveEnt, ConfigWarning } from './bundles';
 import { getCollectedDays, distinctMembers, sumCounter } from '../store/metrics';
 import { today as todayYmd } from '../util/dates';
 
@@ -9,14 +10,17 @@ export interface Entitlement {
   sku_id: string;
   quantity: number;
   term_start: string | null;
-  term_months: number;
+  /** null = permanent (no end date). Annual SKUs then use rolling 12-month contract years. */
+  term_months: number | null;
+  app_limit: number | null; // SSO 5/10, LCM 1 OIN app; null = unlimited
+  quantity2: number | null; // second quantity of combined suites
   label: string | null;
   notes: string | null;
 }
 
 export async function listEntitlements(db: Db): Promise<Entitlement[]> {
-  const r = await db.query<Entitlement>('SELECT id, sku_id, quantity, term_start, term_months, label, notes FROM entitlements ORDER BY sku_id, id');
-  return r.rows.map(x => ({ ...x, term_start: x.term_start ? String(x.term_start).slice(0, 10) : null, quantity: Number(x.quantity) }));
+  const r = await db.query<Entitlement>('SELECT id, sku_id, quantity, term_start, term_months, app_limit, quantity2, label, notes FROM entitlements ORDER BY sku_id, id');
+  return r.rows.map(x => ({ ...x, term_start: x.term_start ? String(x.term_start).slice(0, 10) : null, quantity: Number(x.quantity), term_months: x.term_months === null ? null : Number(x.term_months), app_limit: x.app_limit === null ? null : Number(x.app_limit), quantity2: x.quantity2 === null ? null : Number(x.quantity2) }));
 }
 
 export async function latestInventory(db: Db): Promise<Record<string, { value: number; day: string }>> {
@@ -43,31 +47,79 @@ export interface SkuUsage {
   basis: string; // human readable: where the number comes from
   annual?: AnnualResult;
   alerts: Alert[];
+  /** Name of the suite that includes this SKU (its quantity comes from the suite) */
+  includedIn?: string;
+  /** Quantity is unlimited (suite component without a cap) */
+  unlimited?: boolean;
+  /** Application limit (SSO / LCM): number, or null = unlimited; undefined = not applicable */
+  appLimit?: number | null;
+  /** Number of users above the SSO app limit (needs INVENTORY_DEEP) */
+  overLimitUsers?: number;
+  /** Annual SKU with no end date: measured over rolling 12-month contract years */
+  permanent?: boolean;
+  /** Usage over time (point-in-time SKUs; annual SKUs expose annual.buckets) */
+  history: { day: string; value: number }[];
 }
 
 /** Active (or next) entitlement for an annual SKU: the term containing today, else the most recent. */
-function pickTerm(es: Entitlement[], today: string): Entitlement | null {
+function pickTerm<T extends Entitlement>(es: T[], today: string): T | null {
   const withStart = es.filter(e => e.term_start);
   if (!withStart.length) return es[0] || null;
   const sorted = withStart.sort((a, b) => String(b.term_start).localeCompare(String(a.term_start)));
   return sorted.find(e => String(e.term_start) <= today) || sorted[sorted.length - 1];
 }
 
+/** Start of the contract year containing `today` for a permanent (no end date) entitlement anchored on `termStart`. */
+export function rollingYearStart(termStart: string, today: string): string {
+  if (termStart > today) return termStart;
+  let i = 0;
+  while (addMonthsClamped(termStart, (i + 1) * 12) <= today) i++;
+  return addMonthsClamped(termStart, i * 12);
+}
+
+async function inventoryHistory(db: Db, keys: string[], days = 120): Promise<Map<string, { day: string; value: number }[]>> {
+  const out = new Map<string, { day: string; value: number }[]>();
+  if (!keys.length) return out;
+  const r = await db.query<{ key: string; day: string; value: number }>(
+    `SELECT key, day, value FROM inventory_snapshots WHERE key = ANY($1) AND day >= (CURRENT_DATE - $2::int) ORDER BY day`, [keys, days]);
+  for (const x of r.rows) (out.get(x.key) || out.set(x.key, []).get(x.key)!).push({ day: String(x.day).slice(0, 10), value: Number(x.value) });
+  return out;
+}
+
+export interface UsageResult { usage: SkuUsage[]; warnings: ConfigWarning[] }
+
 export async function computeUsage(db: Db, now: Date = new Date()): Promise<SkuUsage[]> {
+  return (await computeUsageFull(db, now)).usage;
+}
+
+export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<UsageResult> {
   const today = todayYmd(now);
   const catalog = loadCatalog();
-  const entitlements = await listEntitlements(db);
+  const stored = await listEntitlements(db);
+  const warnings = entitlementWarnings(stored, catalog);
+  const entitlements: EffectiveEnt[] = expandEntitlements(stored, catalog);
   const inv = await latestInventory(db);
   const collected = await getCollectedDays(db, 'all');
-
-  // OCI add-ons cannot exceed the base aMAU quantity
   const byId = new Map(catalog.map(s => [s.id, s]));
+  const keys = new Set<string>();
+  for (const s of catalog) if (s.source.type === 'inventory') { keys.add(s.source.key); if (s.source.fallbackKey) keys.add(s.source.fallbackKey); }
+  const invHist = await inventoryHistory(db, [...keys]);
+  const manualHist = await db.query<{ sku_id: string; day: string; value: number }>('SELECT sku_id, day, value FROM manual_usage ORDER BY day');
+  const manualBy = new Map<string, { day: string; value: number }[]>();
+  for (const x of manualHist.rows) (manualBy.get(x.sku_id) || manualBy.set(x.sku_id, []).get(x.sku_id)!).push({ day: String(x.day).slice(0, 10), value: Number(x.value) });
   const out: SkuUsage[] = [];
+  const effQty = new Map<string, number>();
 
   for (const sku of catalog) {
-    const es = entitlements.filter(e => e.sku_id === sku.id);
-    const quantity = es.length ? es.reduce((s, e) => s + e.quantity, 0) : null;
-    const usage: SkuUsage = { sku, entitlement: null, quantity, current: null, pct: null, status: 'unconfigured', asOf: null, basis: '', alerts: [] };
+    if (sku.bundle) continue; // suites are bundles: their components are measured instead
+    let es: EffectiveEnt[] = entitlements.filter(e => e.sku_id === sku.id);
+    if (es.some(e => e.includedIn)) es = es.filter(e => e.includedIn); // the suite wins over a duplicate direct row
+    const unlimited = es.length > 0 && es.every(e => e.unlimited);
+    const quantity = es.length && !unlimited ? es.reduce((x, e) => x + e.quantity, 0) : null;
+    if (quantity !== null) effQty.set(sku.id, quantity);
+    const includedIn = es.find(e => e.includedIn)?.includedIn;
+    const usage: SkuUsage = { sku, entitlement: null, quantity, current: null, pct: null, status: 'unconfigured', asOf: null, basis: '', alerts: [], history: [], includedIn, unlimited: unlimited || undefined };
+    if (sku.companionOf) continue; // handled below with its parent
 
     if (sku.period === 'annual') {
       const ent = pickTerm(es, today);
@@ -79,45 +131,46 @@ export async function computeUsage(db: Db, now: Date = new Date()): Promise<SkuU
         out.push(usage);
         continue;
       }
+      const permanent = ent.term_months === null;
+      const termStart = permanent ? rollingYearStart(ent.term_start, today) : ent.term_start;
+      const termMonths = permanent ? 12 : ent.term_months!;
+      usage.permanent = permanent || undefined;
       const measureMonth = async (start: string, end: string) => {
         if (sku.source.type === 'm2m') return sumCounter(db, 'all', 'm2mTokens', start, end);
         return distinctMembers(db, 'all', 'amau', start, end);
       };
-      // computeAnnual is synchronous: precompute each month's measure
       const months = new Map<string, number>();
-      const { addMonthsClamped } = await import('./annual');
-      for (let i = 0; i < ent.term_months; i++) {
-        const s = addMonthsClamped(ent.term_start, i);
-        if (s > today) break;
-        const e = addMonthsClamped(ent.term_start, i + 1);
+      for (let i = 0; i < termMonths; i++) {
+        const st = addMonthsClamped(termStart, i);
+        if (st > today) break;
+        const e = addMonthsClamped(termStart, i + 1);
         const clipEnd = e <= today ? e : new Date(Date.parse(today + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
-        months.set(`${s}|${clipEnd}`, await measureMonth(s, clipEnd));
+        months.set(`${st}|${clipEnd}`, await measureMonth(st, clipEnd));
       }
+      const q = quantity ?? 0;
       const annual = computeAnnual({
-        termStart: ent.term_start, termMonths: ent.term_months, quantity: ent.quantity, today,
-        measure: (s, e) => months.get(`${s}|${e}`) ?? 0, collectedDays: collected,
+        termStart, termMonths, quantity: q, today,
+        measure: (st, e) => months.get(`${st}|${e}`) ?? 0, collectedDays: collected,
         unit: sku.unit === 'tokens' ? 'tokens' : 'aMAU',
       });
       usage.annual = annual;
       usage.current = annual.consumed;
-      usage.quantity = ent.quantity;
-      usage.pct = ent.quantity > 0 ? (annual.consumed / ent.quantity) * 100 : null;
+      usage.pct = q > 0 ? (annual.consumed / q) * 100 : null;
       usage.asOf = today;
       usage.alerts = [...annual.alerts];
       usage.basis = sku.source.type === 'm2m'
         ? 'Client-credentials access tokens in the contract year (System Log).'
         : 'Distinct active users per contract month summed over the contract year (System Log; approximates the official aMAU).';
-      usage.status = annual.consumed > ent.quantity ? 'over'
-        : annual.projectedEnd !== null && annual.projectedEnd > ent.quantity ? 'warning'
+      if (permanent) usage.basis += ' No end date configured: measured over rolling 12-month contract years from the start date.';
+      if (unlimited || quantity === null) usage.status = 'info';
+      else usage.status = annual.consumed > q ? 'over'
+        : annual.projectedEnd !== null && annual.projectedEnd > q ? 'warning'
         : !annual.dataComplete ? 'warning' : 'ok';
 
-      // add-on cannot exceed base
-      if (sku.addOnOfBase && ent.quantity > 0) {
-        const baseQty = es.length && catalog.some(b => b.isBase)
-          ? entitlements.filter(e => byId.get(e.sku_id)?.isBase).reduce((s, e) => s + e.quantity, 0)
-          : 0;
-        if (baseQty > 0 && ent.quantity > baseQty) {
-          usage.alerts.push({ code: 'ADDON_EXCEEDS_BASE', level: 'warning', message: `Add-on quantity (${ent.quantity.toLocaleString('en-US')}) exceeds the base SKU aMAU quantity (${baseQty.toLocaleString('en-US')}); the PSRG requires add-on aMAU not to exceed the base.` });
+      if (sku.addOnOfBase && q > 0) {
+        const baseQty = entitlements.filter(e => byId.get(e.sku_id)?.isBase).reduce((x, e) => x + e.quantity, 0);
+        if (baseQty > 0 && q > baseQty) {
+          usage.alerts.push({ code: 'ADDON_EXCEEDS_BASE', level: 'warning', message: `Add-on quantity (${q.toLocaleString('en-US')}) exceeds the base SKU aMAU quantity (${baseQty.toLocaleString('en-US')}); the PSRG requires add-on aMAU not to exceed the base.` });
         }
       }
       out.push(usage);
@@ -128,38 +181,77 @@ export async function computeUsage(db: Db, now: Date = new Date()): Promise<SkuU
     const ent = es[0] || null;
     usage.entitlement = ent;
     let value: number | null = null;
+    let histKey: string | null = null;
     if (sku.source.type === 'inventory') {
       const primary = inv[sku.source.key];
       const fb = sku.source.fallbackKey ? inv[sku.source.fallbackKey] : undefined;
       const hit = primary || fb;
+      histKey = primary ? sku.source.key : (sku.source.fallbackKey || sku.source.key);
       if (hit) {
         value = hit.value; usage.asOf = hit.day;
         usage.basis = primary ? `Inventory snapshot (${sku.source.key}).` : `Upper bound: no ${sku.source.key} data, using ${sku.source.fallbackKey}.`;
       } else {
-        usage.basis = 'No inventory data collected yet.';
+        usage.basis = sku.deep ? 'No data yet: this metric needs INVENTORY_DEEP=true and a collection run.' : 'No inventory data collected yet.';
       }
     }
-    // Manual values override the automatic ones when more recent or when there is no automatic source
     const manual = await latestManual(db, sku.id);
     if (manual && (value === null || sku.source.type === 'manual' || (usage.asOf && manual.day >= usage.asOf))) {
       value = manual.value; usage.asOf = manual.day; usage.basis = 'Manually entered value.';
     } else if (sku.source.type === 'manual' && !manual) {
-      usage.basis = 'Not measurable from the Okta API: enter the value manually.';
+      usage.basis = 'Cannot be derived from the Okta API: enter the value manually (Entitlements > Manual usage).';
     }
     usage.current = value;
-    if (value !== null && quantity !== null && quantity > 0) {
+    usage.history = (sku.source.type === 'manual' ? manualBy.get(sku.id) : (histKey ? invHist.get(histKey) : undefined)) || [];
+    if (sku.source.type === 'inventory' && manualBy.has(sku.id)) usage.history = manualBy.get(sku.id)!;
+    if (unlimited) {
+      usage.status = value === null ? 'nodata' : 'info';
+    } else if (value !== null && quantity !== null && quantity > 0) {
       usage.pct = (value / quantity) * 100;
       usage.status = value > quantity ? 'over' : usage.pct >= 90 ? 'warning' : 'ok';
-      if (value > quantity) usage.alerts.push({ code: 'OVER_ENTITLEMENT', level: 'critical', message: `Usage ${Math.round(value).toLocaleString('en-US')} exceeds the entitlement of ${quantity.toLocaleString('en-US')}.` });
+      if (value > quantity) usage.alerts.push({ code: 'OVER_ENTITLEMENT', level: 'critical', params: { consumed: Math.round(value), quantity, unit: sku.unit === 'amau' ? 'aMAU' : sku.unit }, message: `Usage ${Math.round(value).toLocaleString('en-US')} exceeds the entitlement of ${quantity.toLocaleString('en-US')}.` });
     } else if (value === null) {
       usage.status = quantity !== null ? 'nodata' : 'unconfigured';
     } else {
       usage.status = quantity === null ? 'unconfigured' : 'info';
     }
     if (sku.quality === 'proxy' && value !== null) usage.alerts.push({ code: 'PROXY', level: 'info', message: 'Approximation of the official measurement; confirm with Subscription/Compliance Manager before commercial decisions.' });
+    if (sku.appLimitOptions) usage.appLimit = ent ? ent.app_limit : null;
     out.push(usage);
+
+    // Companion metric: applications (SSO apps per user, LCM OIN apps) against the application limit
+    const comp = catalog.find(c => c.companionOf === sku.id);
+    if (comp && ent) {
+      const limit = ent.app_limit; // null = unlimited
+      const cInv = comp.source.type === 'inventory' ? inv[comp.source.key] : undefined;
+      const cu: SkuUsage = { sku: comp, entitlement: ent, quantity: limit, current: cInv ? cInv.value : null, pct: null, status: 'nodata', asOf: cInv?.day || null,
+        basis: cInv ? `Inventory snapshot (${(comp.source as any).key}).` : 'No data yet: this metric needs INVENTORY_DEEP=true and a collection run.',
+        alerts: [], includedIn, unlimited: limit === null || undefined, appLimit: limit,
+        history: comp.source.type === 'inventory' ? (await inventoryHistory(db, [comp.source.key])).get(comp.source.key) || [] : [] };
+      if (cInv) {
+        if (limit === null) cu.status = 'info';
+        else {
+          cu.pct = (cInv.value / limit) * 100;
+          cu.status = cInv.value > limit ? 'over' : cu.pct >= 90 ? 'warning' : 'ok';
+          const overKey = comp.overLimitKeys?.[limit];
+          const over = overKey ? inv[overKey]?.value : undefined;
+          if (over !== undefined) cu.overLimitUsers = over;
+          if (cInv.value > limit) cu.alerts.push({ code: 'APP_LIMIT_EXCEEDED', level: 'critical', params: { limit, users: over ?? null },
+            message: `${over !== undefined ? `${Math.round(over).toLocaleString('en-US')} user(s) have` : 'Some users have'} more than ${limit} applications assigned (highest: ${Math.round(cInv.value)}).` });
+        }
+      }
+      out.push(cu);
+    }
   }
-  return out;
+
+  // Quantities that cannot exceed another SKU's quantity (LCM <= UD, API AM / Access Gateway <= SSO)
+  for (const u of out) {
+    const cap = u.sku.cappedBy;
+    if (cap && u.quantity !== null && effQty.has(cap) && u.quantity > effQty.get(cap)!) {
+      u.alerts.push({ code: 'CAPPED_BY', level: 'warning', params: { other: byId.get(cap)?.name || cap },
+        message: `The quantity cannot exceed the ${byId.get(cap)?.name || cap} quantity (${effQty.get(cap)!.toLocaleString('en-US')}).` });
+    }
+  }
+  return { usage: out, warnings };
 }
 
 export { getSku };

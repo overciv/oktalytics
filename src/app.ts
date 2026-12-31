@@ -4,8 +4,9 @@ import { timingSafeEqual } from 'crypto';
 import { config, assertProductionConfig } from './config';
 import type { Db } from './db';
 import { setupAuth, requireAuth, requireAdmin } from './auth';
-import { loadCatalog } from './catalog/catalog';
-import { computeUsage, listEntitlements, latestInventory } from './usage/service';
+import { loadCatalog, catalogInfo } from './catalog/catalog';
+import { computeUsageFull, listEntitlements, latestInventory } from './usage/service';
+import { dedupeEntitlements, entitlementWarnings } from './usage/bundles';
 import { legacyMetrics, getState } from './store/metrics';
 import { runCollection, progress } from './collectors/run';
 import { StaticTokenProvider } from './okta/client';
@@ -59,6 +60,7 @@ export async function buildApp(db: Db): Promise<Express> {
   app.get('/dashboard', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'dashboard.html')));
   app.get('/skus', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'skus.html')));
   app.get('/entitlements', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'entitlements.html')));
+  app.get('/settings', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'settings.html')));
 
   app.get('/api/userinfo', (req, res) => {
     const u = req.authUser!;
@@ -109,39 +111,65 @@ export async function buildApp(db: Db): Promise<Express> {
   // ----- SKU usage / entitlements -----
   app.get('/api/usage', async (_req, res) => {
     try {
-      const usage = await computeUsage(db);
+      const { usage, warnings } = await computeUsageFull(db);
       const last = await db.query(`SELECT trigger, status, started_at, finished_at, error FROM collector_runs ORDER BY id DESC LIMIT 1`);
-      res.json({ usage, lastRun: last.rows[0] || null, generatedAt: new Date().toISOString() });
+      res.json({ usage, warnings, lastRun: last.rows[0] || null, generatedAt: new Date().toISOString() });
     } catch (e: any) { console.error(e); res.status(500).json({ error: e.message }); }
   });
 
   app.get('/api/entitlements', async (_req, res) => {
-    res.json({ entitlements: await listEntitlements(db) });
+    const entitlements = await listEntitlements(db);
+    res.json({ entitlements, warnings: entitlementWarnings(entitlements, loadCatalog()) });
   });
 
   app.put('/api/entitlements', requireAdmin, async (req, res) => {
     const b = req.body || {};
-    const skuIds = new Set(loadCatalog().map(s => s.id));
-    const items: any[] = Array.isArray(b.entitlements) ? b.entitlements : [];
+    const catalog = loadCatalog();
+    const bySku = new Map(catalog.map(s => [s.id, s]));
+    const input: any[] = Array.isArray(b.entitlements) ? b.entitlements : [];
     const errors: string[] = [];
-    items.forEach((e, i) => {
-      if (!skuIds.has(e.sku_id)) errors.push(`#${i + 1}: unknown sku_id "${e.sku_id}"`);
+    input.forEach((e, i) => {
+      const sku = bySku.get(e.sku_id);
+      if (!sku) { errors.push(`#${i + 1}: unknown sku_id "${e.sku_id}"`); return; }
       if (!(Number(e.quantity) >= 0)) errors.push(`#${i + 1}: quantity must be a number >= 0`);
       if (e.term_start && !/^\d{4}-\d{2}-\d{2}$/.test(e.term_start)) errors.push(`#${i + 1}: term_start must be YYYY-MM-DD`);
-      const tm = Number(e.term_months ?? 12);
-      if (!(tm >= 1 && tm <= 60)) errors.push(`#${i + 1}: term_months must be 1-60`);
+      if (e.term_months !== null && e.term_months !== undefined && e.term_months !== '' && !(Number(e.term_months) >= 1)) errors.push(`#${i + 1}: term_months must be a number >= 1 (leave empty for no end date)`);
+      if (e.app_limit !== null && e.app_limit !== undefined && e.app_limit !== '' && !(sku.appLimitOptions || []).includes(Number(e.app_limit))) errors.push(`#${i + 1}: app_limit ${e.app_limit} is not valid for ${sku.name}`);
     });
     if (errors.length) return res.status(400).json({ error: errors.join('; ') });
+    // One row per SKU: duplicates are skipped (the first one wins) and reported back
+    const { kept, skipped } = dedupeEntitlements(input);
     await db.tx(async t => {
       await t.query('DELETE FROM entitlements');
-      for (const e of items) {
+      for (const e of kept) {
+        const tm = e.term_months === null || e.term_months === undefined || e.term_months === '' ? null : Number(e.term_months);
+        const al = e.app_limit === null || e.app_limit === undefined || e.app_limit === '' ? null : Number(e.app_limit);
+        const q2 = e.quantity2 === null || e.quantity2 === undefined || e.quantity2 === '' ? null : Number(e.quantity2);
         await t.query(
-          'INSERT INTO entitlements (sku_id, quantity, term_start, term_months, label, notes) VALUES ($1,$2,$3,$4,$5,$6)',
-          [e.sku_id, Number(e.quantity), e.term_start || null, Number(e.term_months ?? 12), e.label || null, e.notes || null]
+          'INSERT INTO entitlements (sku_id, quantity, term_start, term_months, app_limit, quantity2, label, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+          [e.sku_id, Number(e.quantity), e.term_start || null, tm, al, q2, e.label || null, e.notes || null]
         );
       }
     });
-    res.json({ entitlements: await listEntitlements(db) });
+    const entitlements = await listEntitlements(db);
+    res.json({ entitlements, warnings: entitlementWarnings(entitlements, catalog),
+      skipped: skipped.map(s => ({ sku_id: s.sku_id, name: bySku.get(s.sku_id)?.name || s.sku_id })) });
+  });
+
+  // Read-only view of the effective settings (no secrets). Settings live in the environment for now.
+  app.get('/api/settings', (_req, res) => {
+    const c = config;
+    const cat = catalogInfo();
+    res.json({
+      sections: [
+        { title: 'Application', items: [['Base URL', c.appBaseUrl], ['Environment', c.nodeEnv], ['Authentication mode', c.authMode], ['Login bypass (localhost testing)', c.disableLoginLocalhost ? 'enabled' : 'off'], ['Admin group', c.adminGroup || '(none: admin_access role claim)']] },
+        { title: 'Okta', items: [['Org URL', c.okta.orgUrl || '(not set)'], ['Dashboard login client', c.okta.clientId ? 'configured' : 'not set'], ['Service app (collector)', c.service.mode === 'none' ? 'none' : (c.service.clientId ? 'configured' : 'not set')], ['Service scopes', c.service.scopes.join(', ')], ['Monitored apps', String(c.apps.length)]] },
+        { title: 'Collection', items: [['Scheduler', c.collector.schedulerEnabled ? 'enabled' : 'disabled'], ['Schedule (cron)', c.collector.cron], ['Backfill window (days)', String(c.collector.backfillDays)], ['Time budget per run (ms)', String(c.collector.budgetMs)], ['Inventory', c.collector.inventoryEnabled ? 'enabled' : 'disabled'], ['Deep inventory (per-app users)', c.collector.inventoryDeep ? 'enabled' : 'off'], ['Max users listed', String(c.collector.inventoryMaxUsers)], ['Device Access app pattern', c.collector.odaAppPattern], ['Access Gateway app pattern', c.collector.oagAppPattern]] },
+        { title: 'Storage', items: [['Database', c.databaseUrl.startsWith('postgres') ? 'PostgreSQL' : 'embedded (PGlite, dev only)'], ['Secrets (session, hash, cron)', 'set via environment, never shown']] },
+        { title: 'SKU catalog', items: [['Built-in SKUs', String(cat.builtin)], ['Local additions', String(cat.extra)]] },
+      ],
+      note: 'Read-only. Change these values in the environment (.env) and restart.',
+    });
   });
 
   app.get('/api/manual-usage', async (_req, res) => {

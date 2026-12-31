@@ -2,40 +2,94 @@
 
 ## Okta setup
 
-### Automated (recommended)
+Two ways to create the Okta resources. **Both give the same result; the API token is optional.**
 
-`scripts/setup-okta.ts` creates everything below in your Okta org and writes the results into `.env`. It needs a **temporary** API token created by a Super Administrator (Security > API > Tokens). Put `OKTA_ORG_URL` and `OKTA_API_KEY` in `.env`, then:
+| | Automated | Manual |
+|---|---|---|
+| Needs `OKTA_API_KEY` | yes (temporary, revoke afterwards) | **no** |
+| Effort | one command | about 15 minutes in the Admin Console |
 
-```bash
-npm run setup:okta -- --dry-run     # read-only preview
-npm run setup:okta                  # create/update resources, update .env
-npm run setup:okta -- --remove-api-key   # same, and blank OKTA_API_KEY afterwards
-npm run setup:okta -- --teardown    # delete what the script created
+### What gets created
+
+```mermaid
+flowchart LR
+  S[setup-okta script<br/>or manual steps] --> G[Groups: admins, viewers]
+  S --> L[Login app<br/>OIDC web, private_key_jwt]
+  S --> V[Service app<br/>client_credentials, private_key_jwt]
+  V --> SC[5 read scopes]
+  V --> RO[Read-only Administrator role]
+  S --> K[RSA keys in ./keys]
+  S --> E[.env]
+  G --> L
 ```
 
-What it creates (idempotent: re-running updates instead of duplicating):
+- Groups `oktalytics-admins` (dashboard admins) and `oktalytics-viewers` (read-only).
+- **Login app**: OIDC web app, authorization code, `private_key_jwt`, assigned to both groups.
+- **Service app**: API Services app, `client_credentials`, `private_key_jwt`, DPoP off, scopes `okta.logs.read`, `okta.users.read`, `okta.apps.read`, `okta.authorizationServers.read`, `okta.groups.read`, role Read-only Administrator. Used by the collector and the scheduler.
+- Two RSA key pairs in `./keys/` (git-ignored). Only the public keys go to Okta.
 
-- Groups `oktalytics-admins` (dashboard admins) and `oktalytics-viewers`; the token owner is added to the admin group.
-- OIDC web app `Oktalytics` (private_key_jwt, authorization code) assigned to both groups.
-- API Services app `Oktalytics Service` (client_credentials, private_key_jwt, DPoP off) with scopes `okta.logs.read`, `okta.users.read`, `okta.apps.read`, `okta.authorizationServers.read`, `okta.groups.read`, plus the Read-only Administrator role.
-- Two RSA key pairs in `./keys/` (git-ignored, mode 600); only public keys are sent to Okta.
-- `.env`: client IDs, key paths/kids, redirect URIs, `OKTA_ADMIN_GROUP`, `AUTH_MODE=oidc`, and random `SESSION_SECRET`/`HASH_SECRET` if unset.
+### Option A: automated (needs a temporary API token)
 
-Options: `--app-base-url`, `--name`, `--admin-group`, `--viewer-group`, `--env <file>`, `--no-env`. If `OKTA_ORG_URL` uses the `-admin` domain it is replaced by the org domain (the admin domain cannot be an OAuth issuer). **Revoke the API token afterwards**: runtime uses only OIDC/OAuth. Only users assigned to the groups can sign in; admins are members of `OKTA_ADMIN_GROUP` (checked with the service app and cached for 5 minutes).
+A Super Administrator creates a token under Security > API > Tokens. Put `OKTA_ORG_URL` and `OKTA_API_KEY` in `.env`, then:
 
-### Manual
+```bash
+npm run setup:okta -- --dry-run          # read-only preview
+npm run setup:okta                       # create or update resources, update .env
+npm run setup:okta -- --remove-api-key   # same, and blank OKTA_API_KEY afterwards
+npm run setup:okta -- --teardown         # delete what the script created
+```
 
-1. **Login app** (OIDC web app, private_key_jwt): redirect `${APP_BASE_URL}/authorization-code/callback`. Add a `roles` claim to the ID token/userinfo; users with `admin_access` can refresh, reset and edit entitlements.
-2. **Service app** (API Services, client_credentials, private_key_jwt, DPoP off): grant `okta.logs.read`, `okta.users.read`, `okta.apps.read`, `okta.authorizationServers.read`, and assign a role allowing read access (for example Read-only Administrator).
+> 📷 **Screenshot placeholder** `docs/images/setup-script-output.png`: terminal output of a successful run (redact client IDs).
+
+The script is idempotent (re-running updates instead of duplicating) and never prints secrets. It writes client IDs, key paths and key IDs, redirect URIs, `OKTA_ADMIN_GROUP`, `AUTH_MODE=oidc` and random `SESSION_SECRET`/`HASH_SECRET` (if unset) into `.env`. Options: `--app-base-url`, `--name`, `--admin-group`, `--viewer-group`, `--env <file>`, `--keys-dir <dir>`, `--no-env`. If `OKTA_ORG_URL` uses the `-admin` domain it is replaced by the org domain (the admin domain cannot be an OAuth issuer).
+
+**Revoke the API token afterwards.** At runtime the app only uses OIDC/OAuth, never the token.
+
+### Option B: manual (no API token)
+
+1. **Generate the keys** (no Okta access needed). This creates `./keys/oktalytics-login.pem` and `./keys/oktalytics-service.pem` and prints the public JWK and key ID (kid) of each:
+
+   ```bash
+   npm run setup:okta -- --keys-only
+   ```
+
+2. **Groups.** Admin Console > Directory > Groups > Add group: `oktalytics-admins` and `oktalytics-viewers`. Add yourself to the admin group.
+
+   > 📷 **Screenshot placeholder** `docs/images/okta-groups.png`: the two groups.
+
+3. **Login app.** Applications > Create App Integration > OIDC - OpenID Connect > Web Application.
+   - Grant type: Authorization Code only.
+   - Sign-in redirect URI: `${APP_BASE_URL}/authorization-code/callback`. Sign-out redirect URI: `${APP_BASE_URL}`.
+   - Client authentication: Public key / Private key. Add key: paste the login public JWK from step 1 (use "Save keys in Okta").
+   - Assignments: assign both groups.
+   - Copy the Client ID to `OKTA_CLIENT_ID`. Set `OKTA_PRIVATE_KEY_PATH`, `OKTA_PRIVATE_KEY_ID` (the kid from step 1).
+
+   > 📷 **Screenshot placeholder** `docs/images/okta-login-app.png`: client authentication and redirect URIs.
+
+4. **Service app.** Applications > Create App Integration > API Services.
+   - Client authentication: Public key / Private key; paste the service public JWK from step 1. Under General Settings, leave "Require Demonstrating Proof of Possession (DPoP) header" **off**.
+   - Okta API Scopes tab: Grant `okta.logs.read`, `okta.users.read`, `okta.apps.read`, `okta.authorizationServers.read`, `okta.groups.read`.
+   - Admin roles tab: Edit assignments > add **Read-only Administrator**.
+   - Copy the Client ID to `OKTA_SERVICE_CLIENT_ID`. Set `OKTA_SERVICE_PRIVATE_KEY_PATH` and `OKTA_SERVICE_PRIVATE_KEY_ID`.
+
+   > 📷 **Screenshot placeholder** `docs/images/okta-service-app.png`: client credentials, public key and DPoP off.
+   > 📷 **Screenshot placeholder** `docs/images/okta-service-scopes.png`: Okta API Scopes tab.
+   > 📷 **Screenshot placeholder** `docs/images/okta-service-role.png`: Admin roles tab.
+
+5. **`.env`.** Set `OKTA_ORG_URL` (the org domain, for example `https://example.okta.com`, not the `-admin` domain), `AUTH_MODE=oidc`, `APP_BASE_URL`, `REDIRECT_URI` (optional, defaults to `${APP_BASE_URL}/authorization-code/callback`), `OKTA_ADMIN_GROUP=oktalytics-admins`, and strong random `SESSION_SECRET` and `HASH_SECRET` (for example `openssl rand -hex 32`). See [CONFIGURATION.md](CONFIGURATION.md).
+
+**Admin without the group lookup.** Instead of `OKTA_ADMIN_GROUP` you can add a `roles` claim to the ID token/userinfo containing `admin_access` for admins (for example with a custom authorization server and the claim as an expression). The group lookup is simpler because it works with the org authorization server.
+
+Only users assigned to the login app (through the groups) can sign in.
 
 ## Docker
 
 ```bash
-docker compose up --build            # demo auth + mock Okta + Postgres
-docker compose -f docker-compose.yml -f docker-compose.real.yml up --build   # real tenant, fill .env first
+docker compose up --build            # real tenant (default): needs .env and ./keys
+docker compose -f docker-compose.yml -f docker-compose.mock.yml up --build   # demo auth + mock Okta + Postgres, no tenant needed
 ```
 
-> `docker compose up --build` is validated with the mock Okta.
+> The mock overlay is the validated path in CI-less testing. For a quick localhost test against the real tenant without signing in, set `DISABLE_LOGIN_LOCALHOST=true` in `.env` (only honored when `APP_BASE_URL` is `localhost`/`127.0.0.1`; the app refuses to start otherwise). Never use it on a shared host.
 
 ## Vercel
 

@@ -2,17 +2,51 @@
 
 ## Overview
 
-```
-Okta System Log / Management API
-        │  (service app token, or static token for mock)
-        ▼
-collectors/run.ts ── logs.ts (pure aggregation) ──► store/metrics.ts ──► Postgres
-        │              inventory.ts ───────────────► inventory_snapshots
-        ▼
-usage/service.ts + usage/annual.ts + catalog/catalog.ts ──► /api/usage ──► public/*.html
+```mermaid
+flowchart LR
+  subgraph Okta
+    SL[System Log API]
+    MA[Management API]
+    OIDC[OIDC / OAuth]
+  end
+  subgraph App["Oktalytics (Node / Express)"]
+    SCH[scheduler / cron endpoint / manual refresh]
+    RUN[collectors/run.ts]
+    LOGS[logs.ts<br/>pure aggregation]
+    INV[inventory.ts]
+    ST[store/metrics.ts]
+    USE[usage/service.ts<br/>usage/annual.ts<br/>catalog.ts]
+    API[REST API]
+    UI[public/*.html]
+  end
+  DB[(Postgres / PGlite)]
+  SCH --> RUN
+  RUN -- service app token --> SL
+  RUN --> LOGS --> ST --> DB
+  RUN --> INV
+  INV --> MA
+  INV --> DB
+  DB --> USE --> API --> UI
+  UI -- sign-in --> OIDC
 ```
 
 ## Collection
+
+```mermaid
+flowchart TD
+  T[trigger: cron, endpoint or manual] --> L{DB lock free?}
+  L -- no --> X[status busy]
+  L -- yes --> C[read cursor lastCompleteDay]
+  C --> D[for each missing UTC day plus today]
+  D --> Q[fetch System Log for the day, paginate, retry 429/5xx]
+  Q --> H[aggregate, HMAC distinct users]
+  H --> S[save day atomically: scope all and each app]
+  S --> B{time budget left?}
+  B -- yes --> D
+  B -- no --> P[stop, resume next run]
+  S --> I[inventory snapshot]
+  I --> R[record run, release lock]
+```
 
 - Per UTC day, resumable. Cursor `logs_cursor.lastCompleteDay` in `collector_state`; today is always re-collected.
 - Each day is saved atomically for scope `all` and each app in `OKTA_APPS`.
@@ -32,7 +66,26 @@ usage/service.ts + usage/annual.ts + catalog/catalog.ts ──► /api/usage ─
 
 ## Auth
 
-- Dashboard users: Okta OIDC with private_key_jwt. Admin actions require `admin_access` in the `roles` claim.
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant B as Browser
+  participant A as Oktalytics
+  participant O as Okta
+  U->>B: open dashboard
+  B->>A: GET /dashboard (no session)
+  A-->>B: redirect to /login, then Okta authorize
+  B->>O: sign in (and MFA)
+  O-->>B: redirect with code
+  B->>A: /authorization-code/callback
+  A->>O: token request (private_key_jwt)
+  O-->>A: ID token and tokens
+  A->>O: userinfo
+  A->>O: groups of user (service app token, cached 5 min)
+  A-->>B: session cookie; admin if in OKTA_ADMIN_GROUP
+```
+
+- Dashboard users: Okta OIDC with private_key_jwt. Admin actions require membership of `OKTA_ADMIN_GROUP` (looked up with the service app, cached 5 min) or `admin_access` in a `roles` claim.
 - Collector: separate service app (client_credentials + private_key_jwt). Cron endpoint requires `Authorization: Bearer $CRON_SECRET`.
 - `AUTH_MODE=demo` disables login for local/mock use and is refused when `NODE_ENV=production`.
 
@@ -44,7 +97,9 @@ Docker (app + Postgres + mock), Vercel (`api/index.js` + `vercel.json` cron), an
 
 Plain HTML/JS, no build step. Shared files in `public/`:
 
+- `settings.html` read-only effective configuration (`GET /api/settings`) and maintenance (Reset & Re-collect), opened from the gear icon.
 - `theme.css` design tokens (light/dark); `theme.js` theme mode (auto/light/dark, persisted in `localStorage`, `?theme=` override); `app.css` components.
 - `i18n.js` translation layer (en, it, es, fr, de). The English UI text is the key; a MutationObserver translates static and dynamic text. Add strings to the `D` dictionary (or a regex to `P`). `?lang=` override. Server alert messages are not translated.
+- `fx.js` visual effects (`FX.num`, `FX.spark`, `FX.ring`, `FX.heatmap`, `FX.chartAnimation`), no dependencies.
 - `common.js` header, theme/language controls, tabs (`initTabs`, state in the URL hash), API helper, chart theme.
 - Pages: `dashboard.html` (tabs per metric group, CSV export), `skus.html` (tabs per product family), `entitlements.html` (tabs: entitlements, manual usage). Charts re-render on theme/language change.

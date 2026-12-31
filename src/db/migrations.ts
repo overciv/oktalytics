@@ -86,6 +86,16 @@ CREATE TABLE collector_runs (
 );
 `,
   },
+  {
+    id: 2,
+    name: 'entitlement_app_limit_permanent_term',
+    sql: `
+ALTER TABLE entitlements ALTER COLUMN term_months DROP NOT NULL;
+ALTER TABLE entitlements ALTER COLUMN term_months DROP DEFAULT;
+ALTER TABLE entitlements ADD COLUMN app_limit INTEGER;          -- application limit (SSO 5/10, LCM 1 OIN app); NULL = unlimited
+ALTER TABLE entitlements ADD COLUMN quantity2 DOUBLE PRECISION; -- second quantity of combined suites (Customer Identity aMAU)
+`,
+  },
 ];
 
 export async function runMigrations(db: Db): Promise<void> {

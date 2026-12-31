@@ -9,10 +9,13 @@ All settings are environment variables (see `.env.sample`).
 | `DATABASE_SSL` | false | Enable SSL for Postgres |
 | `PGLITE_DIR` | empty | Persist PGlite to a directory (empty = in-memory) |
 | `AUTH_MODE` | oidc | `oidc` or `demo` (local only) |
+| `INVENTORY_ODA_APP_PATTERN` | `device.?access\|desktop.?(mfa\|password)` | Case-insensitive regex on the app name/label that identifies Okta Device Access apps (needs `INVENTORY_DEEP`). |
+| `INVENTORY_OAG_APP_PATTERN` | `access.?gateway\|\boag\b` | Same for Access Gateway apps. |
+| `DISABLE_LOGIN_LOCALHOST` | false | Skip dashboard login for local testing against a real tenant. Only honored when `APP_BASE_URL` is localhost/127.0.0.1, otherwise startup fails. Everyone who can reach the port sees the data. |
 | `DEMO_ROLE` | admin | `admin` or `viewer` in demo mode |
 | `SESSION_SECRET` | | Session signing secret |
 | `OKTA_ADMIN_GROUP` | | Okta group whose members are dashboard admins (looked up with the service app; adds the `okta.groups.read` scope). Alternative to a `roles` claim. |
-| `OKTA_API_KEY` | | Temporary API token used only by `npm run setup:okta`; not read by the app. |
+| `OKTA_API_KEY` | | **Optional.** Temporary API token used only by `npm run setup:okta`; the app never reads it. Not needed for the manual setup (see [DEPLOYMENT.md](DEPLOYMENT.md#okta-setup)). Revoke it after use. |
 | `NODE_ENV=production` | | The app refuses to start without a real `SESSION_SECRET` (set one; `HASH_SECRET` falls back to it). |
 | `HASH_SECRET` | SESSION_SECRET | HMAC key for hashed user IDs. **Do not change after data is collected.** |
 | `OKTA_ORG_URL` | | e.g. `https://your-org.okta.com` |

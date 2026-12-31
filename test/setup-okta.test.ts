@@ -101,3 +101,18 @@ test('teardown removes apps and groups', async () => {
   assert.equal(mgmt().groups.size, 0);
   assert.equal(mgmt().apps.size, 0);
 });
+
+test('--keys-only needs no token or org URL, writes only keys and prints public JWKs', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keys-only-'));
+  const out = await new Promise<{ code: number | null; out: string }>(resolve => {
+    const c = spawn(process.execPath, ['--import', 'tsx', 'scripts/setup-okta.ts', '--keys-only', '--keys-dir', dir], { cwd: path.resolve(__dirname, '..'), env: { PATH: process.env.PATH } });
+    let o = ''; c.stdout.on('data', d => { o += d; }); c.stderr.on('data', d => { o += d; });
+    c.on('close', code => resolve({ code, out: o }));
+  });
+  assert.equal(out.code, 0, out.out);
+  assert.equal(fs.readdirSync(dir).length, 2);
+  assert.match(out.out, /"kty": "RSA"/);
+  assert.ok(!/BEGIN (RSA )?PRIVATE KEY/.test(out.out), 'private keys are never printed');
+  assert.ok(!/"d":/.test(out.out));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -12,7 +12,7 @@
   <div id="header"></div>
   <div class="container">
     <h1>Entitlements</h1>
-    <p class="sub">Declare the SKUs the customer has purchased and their quantities. Annual SKUs (Customer Identity aMAU, M2M tokens) need the contract start date from the Order Form: consumption is summed from that date over the term, and projected to the end of the term. Add one row per contract term; a renewal is a new row with the new start date.</p>
+    <p class="sub">Declare the SKUs the customer has purchased and their quantities. Annual SKUs (Customer Identity aMAU, tokens) need the contract start date from the Order Form: consumption is summed from that date over the term and projected to its end. Leave Months empty for a permanent subscription (rolling 12-month contract years). A suite is a bundle: choose the suite and all its components are tracked automatically. One row per SKU.</p>
 
     <div id="tabsBar"></div>
     <div class="tab-panel" id="tab-ent">
@@ -20,7 +20,7 @@
     <div id="errors"></div>
 
     <table>
-      <thead><tr><th style="width:34%">SKU</th><th class="num" style="width:14%">Quantity</th><th style="width:16%">Contract start</th><th class="num" style="width:9%">Months</th><th>Label / note</th><th style="width:60px"></th></tr></thead>
+      <thead><tr><th style="width:34%">SKU</th><th class="num" style="width:14%">Quantity</th><th style="width:16%">Contract start</th><th class="num" style="width:12%">Months</th><th style="width:11%">App limit</th><th>Label / note</th><th style="width:60px"></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <div class="toolbar" style="margin-top:16px">
@@ -49,40 +49,69 @@
 <script>
 let catalog = [], rows = [], isAdmin = false;
 const annualIds = () => new Set(catalog.filter(s => s.period === 'annual').map(s => s.id));
-const FAMILY = { wic: 'Workforce', oci: 'Customer Identity', oig: 'Governance', o4aa: 'AI Agents', opa: 'Privileged Access', suite: 'Suites', platform: 'Platform' };
+const FAMILY = { suite: 'Suites (bundles)', wic: 'Workforce', oci: 'Customer Identity', oig: 'Governance', o4aa: 'AI Agents', opa: 'Privileged Access', platform: 'Platform' };
 
-function skuOptions(sel) {
+function skuOptions(sel, manualOnly) {
   const groups = {};
-  catalog.forEach(s => (groups[s.family] = groups[s.family] || []).push(s));
-  return Object.entries(groups).map(([f, list]) => `<optgroup label="${esc(FAMILY[f] || f)}">` +
+  catalog.filter(s => !s.hidden && (!manualOnly || (!s.bundle && s.source.type === 'manual'))).forEach(s => (groups[s.family] = groups[s.family] || []).push(s));
+  return Object.entries(groups).sort((a, b) => (a[0] === 'suite' ? -1 : b[0] === 'suite' ? 1 : 0)).map(([f, list]) => `<optgroup label="${esc(FAMILY[f] || f)}">` +
     list.map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('') + '</optgroup>').join('');
 }
+
+const skuOf = id => catalog.find(s => s.id === id) || {};
+const appLimitCell = (r, i, dis) => {
+  const o = skuOf(r.sku_id).appLimitOptions;
+  if (!o) return '<span class="muted">—</span>';
+  return `<select ${dis} onchange="rows[${i}].app_limit=this.value===''?null:Number(this.value)">` +
+    o.map(v => `<option value="${v === null ? '' : v}" ${(r.app_limit ?? null) === v ? 'selected' : ''}>${v === null ? T('Unlimited') : (v === 1 ? T('1 app') : T('{n} apps', { n: v }))}</option>`).join('') + '</select>';
+};
 
 function renderRows() {
   const annual = annualIds();
   const dis = isAdmin ? '' : 'disabled';
-  document.getElementById('rows').innerHTML = rows.length ? rows.map((r, i) => `<tr>
-    <td><select ${dis} onchange="rows[${i}].sku_id=this.value;renderRows()">${skuOptions(r.sku_id)}</select></td>
+  document.getElementById('rows').innerHTML = rows.length ? rows.map((r, i) => {
+    const sku = skuOf(r.sku_id), isSuite = !!sku.bundle;
+    const inc = isSuite ? `<div class="basis" data-no-i18n>${esc(T('Includes'))}: ${sku.bundle.map(b => esc(skuOf(b.sku).name || b.sku)).join(' · ')}</div>` : '';
+    const q2 = isSuite && sku.secondary ? `<div class="basis">${esc(sku.secondary.label)} <input ${dis} type="number" min="0" value="${esc(r.quantity2 ?? '')}" onchange="rows[${i}].quantity2=this.value" style="width:120px"></div>` : '';
+    return `<tr>
+    <td><select ${dis} onchange="rows[${i}].sku_id=this.value;renderRows()">${skuOptions(r.sku_id)}</select>${inc}${q2}</td>
     <td><input ${dis} type="number" min="0" step="any" value="${esc(r.quantity)}" onchange="rows[${i}].quantity=this.value" class="num"></td>
     <td><input ${dis} type="date" value="${esc(r.term_start || '')}" onchange="rows[${i}].term_start=this.value" ${annual.has(r.sku_id) ? '' : 'title="Optional for point-in-time SKUs"'}></td>
-    <td><input ${dis} type="number" min="1" max="60" value="${esc(r.term_months ?? 12)}" onchange="rows[${i}].term_months=this.value" class="num"></td>
+    <td><input ${dis} type="number" min="1" value="${esc(r.term_months ?? '')}" onchange="rows[${i}].term_months=this.value===''?null:this.value" class="num" placeholder="${esc(T('permanent'))}" style="min-width:96px"></td>
+    <td>${appLimitCell(r, i, dis)}</td>
     <td><input ${dis} value="${esc(r.label || '')}" onchange="rows[${i}].label=this.value" placeholder="optional"></td>
-    <td><button class="secondary" ${dis} onclick="rows.splice(${i},1);renderRows()" aria-label="Remove row">✕</button></td></tr>`).join('')
-    : '<tr><td colspan="6" class="muted" style="text-align:center;padding:28px">No SKUs configured yet. Click “Add SKU”.</td></tr>';
+    <td><button class="secondary" ${dis} onclick="rows.splice(${i},1);renderRows()" aria-label="Remove row">✕</button></td></tr>`;
+  }).join('')
+    : '<tr><td colspan="7" class="muted" style="text-align:center;padding:28px">No SKUs configured yet. Click “Add SKU”.</td></tr>';
   document.getElementById('hint').textContent = rows.some(r => annualIds().has(r.sku_id) && !r.term_start) ? 'Annual SKUs need a contract start date.' : '';
 }
 
-function addRow() { rows.push({ sku_id: catalog[0].id, quantity: 0, term_start: '', term_months: 12, label: '' }); renderRows(); }
+function addRow() {
+  const used = new Set(rows.map(r => r.sku_id));
+  const first = catalog.find(s => !s.hidden && !used.has(s.id));
+  rows.push({ sku_id: (first || catalog[0]).id, quantity: 0, term_start: '', term_months: null, app_limit: null, label: '' });
+  renderRows();
+}
+
+function showWarnings(res) {
+  const w = [];
+  (res.skipped || []).forEach(x => w.push(`${x.name}: ${T('already configured, duplicate skipped')}`));
+  (res.warnings || []).forEach(x => w.push(x.message));
+  document.getElementById('errors').innerHTML = w.map(m => `<div class="banner warning"><span class="tag">Warning</span><span data-no-i18n>${esc(m)}</span></div>`).join('');
+}
 
 async function save() {
   const errs = [];
   const annual = annualIds();
   rows.forEach((r, i) => { if (annual.has(r.sku_id) && !r.term_start) errs.push(`Row ${i + 1}: annual SKUs need a contract start date`); });
+  const seen = new Set(); rows = rows.filter((r, i) => { if (seen.has(r.sku_id)) { toast(`${skuOf(r.sku_id).name}: ${T('already configured, duplicate skipped')}`); return false; } seen.add(r.sku_id); return true; });
+  renderRows();
   document.getElementById('errors').innerHTML = errs.map(e => `<div class="banner warning"><span class="tag">Check</span><span>${esc(e)}</span></div>`).join('');
   if (errs.length) return;
   try {
-    const res = await api('/api/entitlements', { method: 'PUT', body: JSON.stringify({ entitlements: rows.map(r => ({ ...r, quantity: Number(r.quantity), term_months: Number(r.term_months || 12), term_start: r.term_start || null })) }) });
-    rows = res.entitlements; renderRows(); toast('Entitlements saved');
+    const res = await api('/api/entitlements', { method: 'PUT', body: JSON.stringify({ entitlements: rows.map(r => ({ ...r, quantity: Number(r.quantity), term_months: r.term_months === '' || r.term_months == null ? null : Number(r.term_months), term_start: r.term_start || null })) }) });
+    rows = res.entitlements; renderRows(); showWarnings(res);
+    toast(res.skipped && res.skipped.length ? 'Saved; duplicates skipped' : 'Entitlements saved');
   } catch (e) { document.getElementById('errors').innerHTML = `<div class="banner critical"><span class="tag">Error</span><span>${esc(e.message)}</span></div>`; }
 }
 
@@ -104,8 +133,8 @@ async function saveManual() {
   await renderHeader('/entitlements');
   isAdmin = !!window.currentUser?.isAdmin;
   catalog = (await api('/api/catalog')).skus;
-  rows = (await api('/api/entitlements')).entitlements;
-  document.getElementById('mSku').innerHTML = skuOptions();
+  const ents = await api('/api/entitlements'); rows = ents.entitlements; showWarnings(ents);
+  document.getElementById('mSku').innerHTML = skuOptions(undefined, true);
   if (!isAdmin) {
     document.getElementById('readonly').style.display = '';
     ['addBtn', 'saveBtn', 'mBtn'].forEach(id => document.getElementById(id).disabled = true);

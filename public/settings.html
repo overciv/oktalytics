@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Oktalytics - Settings</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="header"></div>
+  <div class="container">
+    <h1>Settings</h1>
+    <p class="sub">Read-only view of the effective configuration (secrets are never shown). Values come from the environment (<code>.env</code>); change them there and restart. Moving them to the database for a multi-tenant setup is a possible future step.</p>
+    <div id="errors"></div>
+    <div class="settings-grid" id="sections"><div class="skeleton"></div></div>
+
+    <h2 style="margin-top:32px">Maintenance</h2>
+    <div class="card danger-zone" id="maint" style="display:none">
+      <h2>Reset &amp; Re-collect</h2>
+      <p class="sub">Resets the collection cursor: the next run re-collects the whole backfill window from the System Log. Stored history is kept. This can take several minutes and uses Okta API quota.</p>
+      <button id="resetBtn" class="secondary" onclick="resetCollect()">Reset &amp; Re-collect</button>
+    </div>
+    <div class="banner info" id="noAdmin" style="display:none"><span class="tag">Read-only</span><span>You need the <code>admin_access</code> role to run maintenance actions.</span></div>
+  </div>
+<script src="/i18n.js"></script>
+<script src="/common.js"></script>
+<script>
+async function resetCollect() {
+  if (!confirm(T('Reset the collection cursor? The next run re-collects the whole window; stored history is kept.'))) return;
+  const b = document.getElementById('resetBtn'); b.disabled = true;
+  try { await api('/api/clear-cache', { method: 'POST', body: '{}' }); await api('/api/fetch-metrics', { method: 'POST', body: JSON.stringify({ full: true }) }); toast(T('Re-collection started')); }
+  catch (e) { toast(e.message); } finally { b.disabled = false; }
+}
+(async () => {
+  await renderHeader('/settings');
+  const admin = !!window.currentUser?.isAdmin;
+  document.getElementById('maint').style.display = admin ? '' : 'none';
+  document.getElementById('noAdmin').style.display = admin ? 'none' : '';
+  const s = await api('/api/settings');
+  document.getElementById('sections').innerHTML = s.sections.map(sec => `<div class="card"><h3>${esc(sec.title)}</h3><dl>` +
+    sec.items.map(([k, v]) => `<dt>${esc(k)}</dt><dd data-no-i18n>${esc(v)}</dd>`).join('') + '</dl></div>').join('');
+})().catch(e => { document.getElementById('errors').innerHTML = `<div class="banner critical"><span class="tag">Error</span><span>${esc(e.message)}</span></div>`; });
+</script>
+</body>
+</html>

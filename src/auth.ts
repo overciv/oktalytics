@@ -2,7 +2,7 @@ import fs from 'fs';
 import type { Express, Request, Response, NextFunction, RequestHandler } from 'express';
 import session from 'express-session';
 import { createPrivateKey } from 'crypto';
-import { config } from './config';
+import { config, localLoginBypass } from './config';
 import type { Db } from './db';
 import { OktaHttp, ServiceTokenProvider } from './okta/client';
 
@@ -37,12 +37,15 @@ export function setupAuth(app: Express, db: Db): Promise<void> {
     resave: false,
     saveUninitialized: false,
     store: buildSessionStore(db),
-    cookie: { secure: config.isProd, httpOnly: true, sameSite: 'lax', maxAge: 24 * 60 * 60 * 1000 },
+    cookie: { secure: config.isProd && config.appBaseUrl.startsWith('https:'), httpOnly: true, sameSite: 'lax', maxAge: 24 * 60 * 60 * 1000 },
   }));
 
-  if (config.authMode === 'demo') {
-    if (config.isProd) throw new Error('AUTH_MODE=demo is not allowed when NODE_ENV=production');
-    console.warn('⚠  AUTH_MODE=demo: no login required. Local development / mock tenant only.');
+  const bypass = localLoginBypass();
+  if (config.authMode === 'demo' || bypass) {
+    if (config.authMode === 'demo' && config.isProd) throw new Error('AUTH_MODE=demo is not allowed when NODE_ENV=production');
+    console.warn(bypass
+      ? '⚠  DISABLE_LOGIN_LOCALHOST: dashboard login is OFF (localhost only). Real Okta data is exposed without sign-in. Testing only.'
+      : '⚠  AUTH_MODE=demo: no login required. Local development / mock tenant only.');
     app.use((req, _res, next) => {
       req.authUser = { name: 'Demo User', email: 'demo@example.com', sub: 'demo', isAdmin: config.demoRole === 'admin' };
       next();

@@ -11,16 +11,58 @@
 
 ## Validated locally
 
-- `docker compose up --build` with the mock Okta works (Postgres, collection, dashboards). The real-tenant overlay (`docker-compose.real.yml`) config parses but was not run against a tenant.
+- `docker compose -f docker-compose.yml -f docker-compose.mock.yml up --build` (mock Okta) works. The default `docker-compose.yml` (real tenant) config parses but is awaiting the first run by the user.
+
+## Documentation to finish
+
+- Capture the screenshots listed in `docs/images/README.md` (demo data only) and replace the placeholders.
+- Mermaid diagrams in `docs/*.md` were written by hand and not rendered locally; check them on GitHub.
+- `.env.sample` documents the new variables but was edited with special permission; keep it in sync with `docs/CONFIGURATION.md`.
+
+## Open decisions and next steps
+
+- Revoke the temporary Okta API token used for setup (and clear `OKTA_API_KEY` in `.env`).
+- Open the pull request to `main` once manual testing is done (nothing pushed yet).
+- `GET /logout` is a plain link (logout CSRF is low impact); making it POST-only needs a UI change.
+- ~~Optional frontend polish~~ done (`public/fx.js`).
 
 ## Frontend follow-ups
 
 - Translations other than English were machine-drafted and should be reviewed by native speakers.
 - Server-generated alert messages and SKU catalog names/descriptions are English only.
 
+## SKUs that are not (fully) measurable from the Okta API
+
+Entered manually (Entitlements > Manual usage): MFA / Adaptive MFA enrolment (no inventory of paid authenticators), Identity Threat Protection, ISPM integrations, Workflows (flow counts need the Workflows API), Okta Privileged Access resource units, Okta for AI Agents users, OIG Access Governance (proxied with licensed users).
+
+Measured with caveats (marked "estimate"):
+- Single Sign-On, Lifecycle Management: per-application user listing (`INVENTORY_DEEP=true`); LCM "OIN apps" cannot tell OIN apps from custom SCIM integrations (name heuristic).
+- Okta Device Access and Access Gateway: derived from users assigned to apps matching `INVENTORY_ODA_APP_PATTERN` / `INVENTORY_OAG_APP_PATTERN` (name heuristic, see the follow-up list below).
+- API Access Management: users assigned to OIDC apps covered by an active custom authorization server policy; policies that use other client conditions are not modelled.
+- Customer Identity add-ons (MFA, SSO, LCM...) reuse the base aMAU (no per-product filter). NHI tokens count client-credentials only (on-behalf-of exchange is not separated in the System Log mapping).
+
+## Follow-up: find a way to count the SKUs we do not count yet
+
+Check whether the Okta APIs or System Log allow measuring each of these (re-check on every Product Subscription Reference Guide update):
+- [ ] Device Access and Access Gateway: replace the app-name regex with a reliable identifier (app id / OIN `name` of the Desktop MFA, Platform SSO and Access Gateway system apps) so the count does not depend on admin labels. Device Access also covers apps whose sign-on policy has an Advanced Posture Check (policy rules API per app).
+- [ ] MFA / Adaptive MFA: users with an enrolled factor or an MFA event (`user.authentication.auth_via_mfa`, factors API).
+- [ ] Identity Threat Protection: users covered by an ITP policy / entity risk events.
+- [ ] ISPM: number of connected integrations (no public endpoint known).
+- [ ] Workflows: flow count (Workflows API is separate from the Management API).
+- [ ] Privileged Access: resource units from the OPA API.
+- [ ] OIG Access Governance: users covered by access requests or certification campaigns (Governance API).
+- [ ] Okta for AI Agents: registered agents / users.
+- [ ] NHI tokens: add on-behalf-of token exchanges (RFC 8693) to the client-credentials count.
+- [ ] Customer Identity add-ons: per-product aMAU filters instead of the shared base aMAU.
+
+## Verify on a real tenant (new probes, validated only on the mock)
+
+SSO app counts, LCM OIN heuristic, Device Access / Access Gateway patterns, API AM policy inference.
+
 ## Not implemented
 
-- Probes for OPA, O4AA, OIG and MFA usage (manual entry only).
+- Probes for OPA, O4AA, OIG, MFA, ITP and ISPM usage (manual entry only; see the section above).
+- Settings are read-only and come from the environment; storing them in the database (multi-tenant) is a future option.
 - `/api/debug/app-targets` is a stub.
 - Per-SKU overlap/waterfall modelling.
 - "Inactive users" tile from the original app always returned ≈0; it now returns 0.

@@ -41,6 +41,8 @@ export const config = {
   port: int('PORT', 3000),
   nodeEnv: env.NODE_ENV || 'development',
   isProd: env.NODE_ENV === 'production',
+  // Local testing only: skip the dashboard login. Honored only when APP_BASE_URL is localhost/127.0.0.1 (see localLoginBypass()).
+  disableLoginLocalhost: /^(1|true|yes)$/i.test(env.DISABLE_LOGIN_LOCALHOST || ''),
   appBaseUrl: env.APP_BASE_URL || `http://localhost:${int('PORT', 3000)}`,
 
   // Database: postgres://... for Postgres. Anything else (or empty) uses an embedded PGlite (dev/test only).
@@ -87,6 +89,9 @@ export const config = {
     inventoryEnabled: bool('INVENTORY_ENABLED', true),
     inventoryDeep: bool('INVENTORY_DEEP', false), // per-app user listing to estimate SSO-assigned users (slow on big orgs)
     inventoryMaxUsers: int('INVENTORY_MAX_USERS', 200000),
+    // Regular expressions (case-insensitive) matched on the application name/label to find Okta Device Access and Access Gateway apps.
+    odaAppPattern: env.INVENTORY_ODA_APP_PATTERN || 'device.?access|desktop.?(mfa|password)',
+    oagAppPattern: env.INVENTORY_OAG_APP_PATTERN || 'access.?gateway|\\boag\\b',
     cronSecret: env.CRON_SECRET || '',
     requestDelayMs: int('REQUEST_DELAY_MS', 100),
   },
@@ -109,4 +114,15 @@ export function assertProductionConfig(): void {
   if (!env.SESSION_SECRET || env.SESSION_SECRET === 'change-me-in-production') bad.push('SESSION_SECRET');
   if (!env.HASH_SECRET && !env.SESSION_SECRET) bad.push('HASH_SECRET');
   if (bad.length) throw new Error(`Refusing to start in production without ${bad.join(' and ')} (set strong random values; see docs/CONFIGURATION.md)`);
+}
+
+/** True when the login is skipped for local testing: opt-in flag AND a localhost base URL. Refuses anything else. */
+export function localLoginBypass(): boolean {
+  if (!config.disableLoginLocalhost) return false;
+  let host = '';
+  try { host = new URL(config.appBaseUrl).hostname; } catch { /* invalid */ }
+  if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(host)) {
+    throw new Error('DISABLE_LOGIN_LOCALHOST is only allowed when APP_BASE_URL is localhost/127.0.0.1');
+  }
+  return true;
 }

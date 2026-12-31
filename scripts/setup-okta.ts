@@ -7,6 +7,8 @@
  *   npm run setup:okta -- --dry-run       # print what would happen, change nothing
  *   npm run setup:okta -- --teardown      # delete what this script created
  *
+ *   npm run setup:okta -- --keys-only     # no API token needed: generate the key pairs and print the public JWKs (manual setup)
+ *
  * Options: --app-base-url <url>  --name <label>  --admin-group <name>  --viewer-group <name>
  *          --no-env  --keys-dir <dir>  --remove-api-key (blank OKTA_API_KEY in .env at the end)  --env <path>
  *
@@ -26,6 +28,7 @@ const envFile = path.resolve(opt('env') || '.env');
 dotenv.config({ path: envFile });
 
 const DRY = flag('dry-run');
+const KEYS_ONLY = flag('keys-only');
 const TEARDOWN = flag('teardown');
 const NAME = opt('name') || 'Oktalytics';
 const ADMIN_GROUP = opt('admin-group') || 'oktalytics-admins';
@@ -41,15 +44,15 @@ const step = (m: string) => console.log(`\n▸ ${m}`);
 // ---------- Okta org URL ----------
 const rawOrg = (process.env.OKTA_ORG_URL || '').trim().replace(/\/$/, '');
 const apiKey = (process.env.OKTA_API_KEY || '').trim();
-if (!rawOrg) die('OKTA_ORG_URL is not set.');
-if (!apiKey) die('OKTA_API_KEY is not set (a temporary SSWS API token, used only by this script).');
-let orgUrl: URL;
-try { orgUrl = new URL(rawOrg); } catch { die('OKTA_ORG_URL is not a valid URL.'); }
-if (orgUrl.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(orgUrl.hostname)) die('OKTA_ORG_URL must be https (http is only allowed for a local mock).');
+if (!KEYS_ONLY && !rawOrg) die('OKTA_ORG_URL is not set.');
+if (!KEYS_ONLY && !apiKey) die('OKTA_API_KEY is not set (a temporary SSWS API token, used only by this script).');
+let orgUrl: URL = new URL('https://example.invalid');
+if (!KEYS_ONLY) { try { orgUrl = new URL(rawOrg); } catch { die('OKTA_ORG_URL is not a valid URL.'); } }
+if (!KEYS_ONLY && orgUrl.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(orgUrl.hostname)) die('OKTA_ORG_URL must be https (http is only allowed for a local mock).');
 // The Admin Console domain (<org>-admin.okta.com) is not valid as an OAuth issuer: use the org domain.
 const oauthHost = orgUrl.host.replace(/-admin(\.)/, '$1');
 const ORG = `${orgUrl.protocol}//${oauthHost}`;
-if (oauthHost !== orgUrl.host) log(`Note: using ${ORG} (not the -admin domain) as the OAuth issuer / OKTA_ORG_URL.`);
+if (!KEYS_ONLY && oauthHost !== orgUrl.host) log(`Note: using ${ORG} (not the -admin domain) as the OAuth issuer / OKTA_ORG_URL.`);
 
 // ---------- HTTP ----------
 class OktaError extends Error { constructor(public status: number, msg: string) { super(msg); } }
@@ -181,7 +184,25 @@ async function teardown() {
   log('\nLocal keys in ./keys and values in .env were NOT removed.');
 }
 
+function keysOnly() {
+  step('Generating key pairs (no Okta API call)');
+  const login = ensureKey('oktalytics-login.pem');
+  const service = ensureKey('oktalytics-service.pem');
+  for (const [label, k] of [['Dashboard login app', login], ['Collector service app', service]] as const) {
+    log(`\n${label}: private key ${k.file}${k.fresh ? ' (generated)' : ' (reused)'}, kid=${k.kid}`);
+    log('Public JWK to paste into the Okta app (General > Client Credentials > Add key):');
+    log(JSON.stringify(k.jwk, null, 2));
+  }
+  log(`\nThen set in .env:
+OKTA_PRIVATE_KEY_PATH=${login.file}
+OKTA_PRIVATE_KEY_ID=${login.kid}
+OKTA_SERVICE_PRIVATE_KEY_PATH=${service.file}
+OKTA_SERVICE_PRIVATE_KEY_ID=${service.kid}
+(use the kid shown in the Okta console if it differs)`);
+}
+
 async function main() {
+  if (KEYS_ONLY) return keysOnly();
   step(`Checking the API token against ${ORG}`);
   let me: any;
   try { me = await api('GET', '/api/v1/users/me'); }
@@ -261,7 +282,7 @@ async function main() {
 Next steps
   1. Revoke the temporary API token (Security > API > Tokens) once you are happy${flag('remove-api-key') ? ' (OKTA_API_KEY was blanked in .env)' : ', and clear OKTA_API_KEY from .env'}.
   2. Add users to "${ADMIN_GROUP}" (admins) or "${VIEWER_GROUP}" (read-only). Only assigned users can sign in.
-  3. Run it:  docker compose -f docker-compose.yml -f docker-compose.real.yml up --build   (or: npm run build && npm start)
+  3. Run it:  docker compose up --build   (or: npm run build && npm start)
   4. Open ${APP_BASE_URL}, sign in, then use "Refresh Data" to run the first collection.`);
 }
 

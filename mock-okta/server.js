@@ -12,6 +12,8 @@ const APPS = [
   { id: '0oaMOCKcustomerportal3', name: 'Customer Portal (mock)', signOnMode: 'OPENID_CONNECT', features: [] },
   { id: '0oaMOCKmobileapp0004', name: 'Mobile App (mock)', signOnMode: 'OPENID_CONNECT', features: [] },
   { id: '0oaMOCKwiki000000005', name: 'Wiki (mock)', signOnMode: 'BOOKMARK', features: [] },
+  { id: '0oaMOCKdeviceaccess06', name: 'Okta Device Access (mock)', signOnMode: 'OPENID_CONNECT', features: [] },
+  { id: '0oaMOCKaccessgateway07', name: 'Access Gateway (mock)', signOnMode: 'SAML_2_0', features: [] },
 ];
 const M2M_CLIENT = '0oaMOCKm2mservice006';
 const USER_POOL = 4000;
@@ -179,6 +181,8 @@ function createMockServer() {
       const assigned = users().filter(u => u.status === 'ACTIVE' && (hashStr(u.id + app.id) % 100) < 70 - idx * 10).map(u => ({ id: u.id, scope: 'GROUP' }));
       return paginate(assigned, Math.min(parseInt(url.searchParams.get('limit') || '500', 10), 500), url.pathname, { limit: url.searchParams.get('limit') || '500' });
     }
+    const pm = url.pathname.match(/^\/api\/v1\/authorizationServers\/([^/]+)\/policies$/);
+    if (pm) return send(200, pm[1] === 'default' ? [] : [{ id: 'pol1', status: 'ACTIVE', conditions: { clients: { include: ['0oaMOCKcustomerportal3', '0oaMOCKmobileapp0004'] } } }]);
     if (url.pathname === '/api/v1/authorizationServers') return send(200, [{ id: 'default', name: 'default', status: 'ACTIVE' }, { id: 'aus-custom-1', name: 'Custom AS', status: 'ACTIVE' }]);
     if (url.pathname === '/.well-known/openid-configuration') return send(200, { issuer: base });
     send(404, { errorCode: 'E0000007', errorSummary: `Mock does not implement ${url.pathname}` });

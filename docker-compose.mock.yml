@@ -1,0 +1,36 @@
+# Overlay: run against the bundled mock Okta (no tenant, no .env needed).
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml up --build
+services:
+  mock-okta:
+    build: .
+    command: ["node", "mock-okta/server.js"]
+    environment:
+      PORT_MOCK: "4010"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4010/api/v1/authorizationServers || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    depends_on: !override
+      db: { condition: service_healthy }
+      mock-okta: { condition: service_healthy }
+    env_file: !reset []
+    volumes: !reset []
+    environment: !override
+      NODE_ENV: development          # demo auth is refused when NODE_ENV=production
+      PORT: "3000"
+      APP_BASE_URL: http://localhost:3000
+      DATABASE_URL: postgres://oktalytics:oktalytics@db:5432/oktalytics
+      AUTH_MODE: demo                # no login; mock only
+      DEMO_ROLE: admin
+      OKTA_ORG_URL: http://mock-okta:4010
+      OKTA_SERVICE_AUTH: none
+      OKTA_APPS: '[{"name":"Salesforce (mock)","id":"0oaMOCKsalesforce001"},{"name":"Customer Portal (mock)","id":"0oaMOCKcustomerportal3"}]'
+      SCHEDULER_ENABLED: "true"
+      COLLECT_CRON: "*/10 * * * *"
+      INVENTORY_DEEP: "true"
+      SESSION_SECRET: local-dev-secret
+      HASH_SECRET: local-dev-hash-secret
+      CRON_SECRET: local-cron-secret

@@ -6,6 +6,7 @@
     ['/skus', 'SKU usage'],
     ['/entitlements', 'Entitlements'],
   ];
+  const FLAGS = { en: '🇬🇧', it: '🇮🇹', es: '🇪🇸', fr: '🇫🇷', de: '🇩🇪' };
   const ICON = { auto: '◐', light: '☀', dark: '☾' };
   const loc = () => (window.I18n ? I18n.locale() : 'en-US');
   const T = (s, v) => (window.I18n ? I18n.t(s, v) : s);
@@ -34,13 +35,23 @@
   window.controlsEl = function () {
     const wrap = document.createElement('div');
     wrap.className = 'ctrl';
-    wrap.innerHTML = '<select class="lang-sel" aria-label="Language">' +
-      Object.entries(I18n.langs).map(([k, v]) => `<option value="${k}" ${k === I18n.lang() ? 'selected' : ''}>${v}</option>`).join('') +
-      '</select><button class="icon-btn" type="button"></button>';
-    const btn = wrap.querySelector('button');
+    wrap.innerHTML = '<div class="lang-pick"><button class="icon-btn lang-btn" type="button" aria-haspopup="listbox" aria-expanded="false"></button><ul class="lang-menu" role="listbox" hidden></ul></div><button class="icon-btn theme-btn" type="button"></button>';
+    const lb = wrap.querySelector('.lang-btn'), menu = wrap.querySelector('.lang-menu');
+    const paintLang = () => {
+      lb.innerHTML = `<span class="flag" aria-hidden="true">${FLAGS[I18n.lang()]}</span><span class="lang-code" data-no-i18n>${I18n.lang().toUpperCase()}</span><span class="caret" aria-hidden="true">▾</span>`;
+      lb.title = T('Language');
+      menu.innerHTML = Object.entries(I18n.langs).map(([k, v]) => `<li role="option" data-lang="${k}" aria-selected="${k === I18n.lang()}" class="${k === I18n.lang() ? 'sel' : ''}" tabindex="0"><span class="flag">${FLAGS[k]}</span><span data-no-i18n>${esc(v)}</span></li>`).join('');
+    };
+    const close = () => { menu.hidden = true; lb.setAttribute('aria-expanded', 'false'); };
+    lb.onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; lb.setAttribute('aria-expanded', String(!menu.hidden)); };
+    menu.onclick = e => { const li = e.target.closest('li'); if (li) { I18n.set(li.dataset.lang); close(); } };
+    menu.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('li'); if (li) { e.preventDefault(); I18n.set(li.dataset.lang); close(); } } if (e.key === 'Escape') close(); };
+    document.addEventListener('click', close);
+    window.addEventListener('langchange', paintLang);
+    paintLang();
+    const btn = wrap.querySelector('.theme-btn');
     const paint = () => { const m = Theme.mode(); btn.innerHTML = `<span aria-hidden="true">${ICON[m]}</span><span data-no-i18n>${esc(T('Theme: ' + m))}</span>`; btn.title = T('Theme: ' + m); };
     btn.onclick = () => Theme.cycle();
-    wrap.querySelector('select').onchange = e => I18n.set(e.target.value);
     window.addEventListener('themechange', paint);
     window.addEventListener('langchange', paint);
     paint();
@@ -49,11 +60,16 @@
 
   window.renderHeader = async function (active) {
     const el = document.getElementById('header');
+    window.addEventListener('langchange', () => { const g = document.querySelector('.gear'); if (g) { g.title = T('Settings'); g.setAttribute('aria-label', T('Settings')); } });
     el.className = 'header';
     el.innerHTML = '<div class="header-content"><span class="header-title">Oktalytics</span><nav class="nav" aria-label="Main">' +
       NAV.map(([h, l]) => `<a href="${h}" class="${h === active ? 'active' : ''}" ${h === active ? 'aria-current="page"' : ''}>${l}</a>`).join('') +
       '</nav><div class="user" id="who"></div></div>';
     const who = document.getElementById('who');
+    const gear = document.createElement('a');
+    gear.href = '/settings'; gear.className = 'icon-btn gear' + (active === '/settings' ? ' active' : '');
+    gear.setAttribute('aria-label', T('Settings')); gear.title = T('Settings'); gear.innerHTML = '<span aria-hidden="true">⚙</span>';
+    who.appendChild(gear);
     who.appendChild(controlsEl());
     try {
       const u = await api('/api/userinfo');

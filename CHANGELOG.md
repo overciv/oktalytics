@@ -2,6 +2,15 @@
 
 ## 3.0.0 (feat/platform-v2)
 
+- SKU catalog rework: removed Adaptive SSO, SSO 5/10 app variants, DynamicScale and the legacy O4AA per-connection SKUs; added Human Identity API AM, legacy API AM, NHI Authentication Tokens; Device Access and Access Gateway are now measured from the inventory.
+- Single Sign-On and Lifecycle Management carry an application limit (SSO unlimited/5/10, LCM unlimited/1 OIN app); a companion "applications" metric is tracked next to the user count.
+- Suites are bundles: choosing a suite adds all its components automatically (quantities, half OPA units, flows, app limits). All suites of the Product Subscription Reference Guide are built in (Starter, Starter with Adaptive MFA, Core Essentials, Essentials, Professional, Enterprise, Professional/Enterprise with Customer Identity B2C/B2B, Customer Identity B2C/B2B); the combined ones take a second quantity (Customer Identity aMAU). No prices anywhere.
+- Entitlements: duplicates are skipped with a warning, co-sale warnings (MFA vs Adaptive MFA, several suites, products already in a suite), empty Months means permanent (rolling 12-month years), the 60-month cap is gone.
+- SKU usage: over-entitlement shows the real overage instead of a capped ring, a hidden-by-default "Usage over time" chart per SKU, active product tabs first and inactive ones greyed.
+- New Settings page (gear icon) with a read-only view of the configuration and the Reset & Re-collect action; flag-based language picker.
+
+- Compose: `docker-compose.yml` is now the real-tenant default; `docker-compose.mock.yml` is the mock overlay. New `DISABLE_LOGIN_LOCALHOST` for local tests. Session cookie is `secure` only when `APP_BASE_URL` is https.
+- Visual polish (`public/fx.js`): animated KPI counters, sparklines in KPI cards, ring gauges on SKU usage, calendar heatmap with summary stats, animated charts, staggered reveal. All respects `prefers-reduced-motion`.
 - `npm run setup:okta`: automated Okta setup (apps, groups, scopes, role, keys) that updates `.env`; admin role via `OKTA_ADMIN_GROUP`.
 - Hardening: production start is refused with placeholder `SESSION_SECRET`/`HASH_SECRET`, constant-time cron secret comparison, generic `/healthz` errors, URL-encoded `id_token_hint`.
 - Tests: mock Okta Management API (`mock-okta/management.js`), setup script tests (idempotency, dry run, teardown, token never printed), admin-group tests (22 tests total).

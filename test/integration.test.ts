@@ -114,3 +114,31 @@ test('cron endpoint requires the shared secret', async () => {
 test('healthz', async () => {
   assert.deepEqual(await j('/healthz'), { ok: true });
 });
+
+test('suites expand, duplicates are skipped, permanent term works, settings are exposed', async () => {
+  const put = await j('/api/entitlements', {
+    method: 'PUT',
+    body: JSON.stringify({ entitlements: [
+      { sku_id: 'suite-core-essentials', quantity: 100 },
+      { sku_id: 'wic-ud', quantity: 5 },
+      { sku_id: 'wic-ud', quantity: 7 },
+      { sku_id: 'wic-sso', quantity: 5000, app_limit: 5 },
+      { sku_id: 'oci-enterprise', quantity: 10000, term_start: new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10), term_months: null },
+    ] }),
+  });
+  assert.equal(put.skipped.length, 1, 'duplicate Universal Directory skipped');
+  assert.ok(put.warnings.some((w: any) => w.code === 'INCLUDED_IN_SUITE'), 'UD/SSO are already in the suite');
+  const u = await j('/api/usage');
+  const ud = u.usage.find((x: any) => x.sku.id === 'wic-ud');
+  assert.equal(ud.includedIn, 'Core Essentials Suite');
+  assert.equal(ud.quantity, 100);
+  assert.ok(!u.usage.some((x: any) => x.sku.bundle), 'suites are not shown as SKUs');
+  const oci = u.usage.find((x: any) => x.sku.id === 'oci-enterprise');
+  assert.equal(oci.permanent, true);
+  assert.equal(oci.annual.buckets.length, 12);
+  const oda = u.usage.find((x: any) => x.sku.id === 'wic-device-access');
+  assert.ok(oda, 'Device Access is listed');
+  const s = await j('/api/settings');
+  assert.ok(s.sections.length >= 4);
+  assert.ok(!JSON.stringify(s).match(/secret|private/i) || !JSON.stringify(s).includes('local-dev'), 'no secrets');
+});
