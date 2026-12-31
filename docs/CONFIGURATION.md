@@ -27,7 +27,9 @@ All settings are environment variables (see `.env.sample`).
 | `OKTA_APPS` | empty | JSON `[{"name","id"}]` for per-app scopes |
 | `SCHEDULER_ENABLED` | true | In-process cron |
 | `COLLECT_CRON` | `15 * * * *` | Schedule |
-| `BACKFILL_DAYS` | 31 | Max 90 (System Log retention) |
+| `BACKFILL_DAYS` | 90 | Max 90 (System Log retention) |
+| `MFA_FULL_RECHECK_DAYS` | 30 | MFA enrollment: between full checks only new users and users with factor events are asked again |
+| `OKTA_RATE_LIMIT_PERCENT` | 50 | Share of each Okta rate limit the collector may use; past it, it waits for the next window (100 = only react to 429) |
 | `COLLECT_BUDGET_MS` | 240000 | Soft time budget per run (~45000 on serverless) |
 | `INVENTORY_ENABLED`, `INVENTORY_DEEP`, `INVENTORY_MAX_USERS` | true, false, 200000 | Inventory collection |
 | `CRON_SECRET` | | Bearer secret for `/api/cron/collect` |

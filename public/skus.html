@@ -44,7 +44,6 @@ const unitLabel = u => ({ users: 'users', amau: 'aMAU', tokens: 'tokens', resour
 const isOver = u => u.pct !== null && u.pct > 100;
 const overLabel = u => isOver(u) ? '+' + fmt(u.current - u.quantity) + ' ' + T('over') : null;
 const qtyText = u => u.unlimited ? T('Unlimited') : (u.quantity !== null ? fmt(u.quantity) : T('not set'));
-const appLimitText = u => u.appLimit === undefined || u.sku.limitUnit === 'flows' || u.sku.unit === 'flows' || /-lcm/.test(u.sku.id) ? '' : ' · ' + (u.appLimit === null ? T('unlimited apps') : (u.appLimit === 1 ? T('1 app limit') : T('{n} app limit', { n: u.appLimit })));
 const notEntitled = u => data.usage.some(x => x.quantity !== null || x.unlimited) && u.quantity === null && !u.unlimited && u.current !== null && u.current > 0 && !u.sku.companionOf && !u.coveredBy;
 const hasOverage = u => isOver(u) || notEntitled(u) || u.status === 'over';
 const hasHist = u => (u.history && u.history.length > 0) || u.annual;
@@ -56,9 +55,9 @@ function skuCard(u) {
   const color = missing ? 'var(--bad)' : barColor(u);
   const ringLabel = over ? '>100%' : fmtPct(u.pct);
   const unitTxt = u.sku.unit === 'apps' ? T('apps') : unitLabel(u.sku.unit);
-  return `<div class="card sku-card ${u.quantity === null && !u.unlimited ? 'inactive' : ''} ${hasOverage(u) ? 'overage' : ''}" data-sku="${esc(u.sku.id)}">
+  return `<div class="card sku-card ${u.quantity === null && !u.unlimited ? 'inactive' : ''}" data-sku="${esc(u.sku.id)}">
     <h3>${esc(u.sku.name)}</h3>
-    <div class="meta">${esc(unitTxt)} · ${u.sku.period === 'annual' ? 'annual' : 'point in time'}${esc(appLimitText(u))} ${u.sku.quality === 'proxy' ? '<span class="badge proxy">estimate</span>' : ''}${u.includedIn ? `<span class="badge neutral" data-no-i18n>${esc(u.includedIn)}</span>` : ''}</div>
+    <div class="meta">${esc(unitTxt)} · ${u.sku.period === 'annual' ? 'annual' : 'point in time'} ${u.sku.quality === 'proxy' ? '<span class="badge proxy">estimate</span>' : ''}${u.includedIn ? `<span class="badge neutral" data-no-i18n>${esc(u.includedIn)}</span>` : ''}</div>
     <div class="card-top">
       <div class="big"><span data-count="${u.current}">${fmt(u.current)}</span> <small>/ ${qtyText(u)}</small></div>
       ${FX.ring(missing ? 100 : u.pct, color, missing ? T('Not entitled') : ringLabel + ' of entitlement used', { over })}
@@ -96,7 +95,7 @@ function drawHistory(u, el) {
 
 function ociPanel(u) {
   const a = u.annual;
-  let html = `<h2 class="${hasOverage(u) ? 'overage' : ''}">${esc(u.sku.name)}</h2>`;
+  let html = `<h2>${esc(u.sku.name)}</h2>`;
   html += alertsHtml(u.alerts.filter(x => x.code !== 'PROXY'));
   html += `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:12px 0">
     <div class="card"><div class="meta">Consumed so far</div><div class="big" data-count="${a.consumed}">${fmt(a.consumed)}</div><div class="basis">${u.quantity === null ? '' : fmtPct(a.consumedPct) + ' of ' + fmt(a.quantity) + ' ' + unitLabel(u.sku.unit)}</div></div>
@@ -175,6 +174,9 @@ function renderTabs() {
   const tabs = [...act, ...off];
   showTab = initTabs('tabsBar', tabs, id => { if (id !== family) { family = id; render(); } });
   off.forEach(([k]) => { const b = document.querySelector(`#tabsBar .tab[data-id="${k}"]`); if (b) b.classList.add('inactive'); });
+  // dark red tab name: the product family has a SKU over its entitlement, or in use without one
+  act.filter(([k]) => data.usage.some(u => u.sku.family === k && hasOverage(u)))
+    .forEach(([k]) => { const b = document.querySelector(`#tabsBar .tab[data-id="${k}"]`); if (b) b.classList.add('over-tab'); });
 }
 
 async function load() {

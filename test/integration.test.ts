@@ -174,3 +174,58 @@ test('AMFA covers MFA, legacy SKUs stay hidden, workflows count users and flows,
   assert.equal(u.get('wic-api-am-hi').coveredBy, 'API Access Management (Workforce, legacy)');
   assert.ok(u.get('wic-workflows-flows').alerts.some((a: any) => a.code === 'FLOW_LIMIT_EXCEEDED'));
 });
+
+test('a live lock blocks a new collection; a stale one is taken over and the interrupted run is closed', async () => {
+  const { runCollection } = await import('../src/collectors/run');
+  const lock = (at: number) => db.query(`UPDATE collector_state SET value = $1::jsonb WHERE key = 'collector_lock'`, [JSON.stringify({ at, owner: 'other' })]);
+  await db.query(`INSERT INTO collector_runs (trigger, status) VALUES ('schedule', 'running')`);
+
+  await lock(Date.now());
+  assert.equal((await runCollection(db, { trigger: 'manual' })).status, 'busy');
+  const res = await fetch(base + '/api/fetch-metrics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(res.status, 429, 'says it is busy instead of "started"');
+
+  await lock(Date.now() - 3 * 60 * 1000);
+  assert.equal((await runCollection(db, { trigger: 'manual', budgetMs: 120000 })).status, 'success');
+  const stuck = await db.query(`SELECT count(*) AS n FROM collector_runs WHERE status IN ('running')`);
+  assert.equal(Number(stuck.rows[0].n), 0);
+});
+
+test('Universal Directory comes with 5 workflows unless Workflows is configured', async () => {
+  await j('/api/manual-usage', { method: 'PUT', body: JSON.stringify({ sku_id: 'wic-workflows-flows', value: 8 }) });
+  await j('/api/entitlements', { method: 'PUT', body: JSON.stringify({ entitlements: [{ sku_id: 'wic-ud', quantity: 500 }] }) });
+  const u = new Map<string, any>((await j('/api/usage')).usage.map((x: any) => [x.sku.id, x]));
+  assert.equal(u.get('wic-workflows').quantity, 500);
+  assert.equal(u.get('wic-workflows').includedIn, 'Universal Directory');
+  assert.equal(u.get('wic-workflows-flows').quantity, 5);
+  assert.ok(u.get('wic-workflows-flows').alerts.some((a: any) => a.code === 'FLOW_LIMIT_EXCEEDED'));
+  assert.equal(u.get('oig-workflows').coveredBy, 'Universal Directory');
+});
+
+test('MFA factors are asked once per user, then only for users with a factor event; AI agent users come from the agent sign-on app', async () => {
+  const { runCollection } = await import('../src/collectors/run');
+  const run = async () => { assert.equal((await runCollection(db, { trigger: 'manual', budgetMs: 120000 })).status, 'success'); };
+  const inventory = async () => (await j('/api/inventory')).inventory;
+  const server = mock as any;
+
+  await j('/api/clear-cache', { method: 'POST', body: '{}' }); // forces a full MFA check
+  server.factorCalls = 0;
+  await run();
+  const first = await inventory();
+  assert.equal(server.factorCalls, first['users.licensed'].value, 'full check: one call per active user');
+  assert.ok(first['users.mfa_enrolled'].value > 0 && first['users.mfa_enrolled'].value < first['users.licensed'].value);
+  assert.equal(first['policies.contextual_rules'].value, 1);
+  assert.equal(first['agents.active'].value, 1);
+  assert.ok(first['users.ai_agent_assigned'].value > 0);
+
+  server.factorCalls = 0;
+  await run();
+  assert.equal(server.factorCalls, 0, 'nothing changed: no calls');
+
+  const user = (await (await fetch(`${process.env.OKTA_ORG_URL}/api/v1/users?limit=1`)).json() as any[])[0];
+  server.factorEvents = [{ eventType: 'user.mfa.factor.activate', published: new Date().toISOString(), target: [{ type: 'User', id: user.id }] }];
+  await run();
+  assert.equal(server.factorCalls, 1, 'only the user with a factor event');
+  assert.equal((await inventory())['users.mfa_enrolled'].value, first['users.mfa_enrolled'].value);
+  server.factorEvents = [];
+});

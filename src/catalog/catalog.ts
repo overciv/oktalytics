@@ -54,6 +54,8 @@ export interface Sku {
   legacy?: boolean;
   /** SKUs contained in this one: their entitlement is at least this SKU's quantity (Adaptive MFA includes MFA). */
   includes?: string[];
+  /** SKUs that come with this one, up to a limit, unless they are configured on their own (UD comes with 5 workflows). */
+  grants?: { sku: string; appLimit: number }[];
   /** Another SKU measuring the same usage: when it is configured, this one is not reported as "not entitled". */
   coveredBy?: string[];
   /** coveredBy does not apply when this inventory key is above zero (e.g. contextual policies in use without Adaptive MFA). */
@@ -85,16 +87,16 @@ const DEEP = ' Needs INVENTORY_DEEP=true (per-application user listing).';
 
 export const BUILTIN_SKUS: Sku[] = [
   // ---------------- Workforce Identity (WIC) ----------------
-  { id: 'wic-ud', name: 'Universal Directory', family: 'wic', unit: 'users', period: 'point',
+  { id: 'wic-ud', name: 'Universal Directory', family: 'wic', unit: 'users', period: 'point', grants: [{ sku: 'wic-workflows', appLimit: 5 }],
     source: { type: 'inventory', key: 'users.licensed' }, quality: 'direct',
-    measurement: `Users in ${UD_STATES} status. Staged, Provisioned and Deprovisioned do not count.` },
+    measurement: `Users in ${UD_STATES} status. Staged, Provisioned and Deprovisioned do not count. Comes with 5 workflows for the same users.` },
   { id: 'wic-sso', name: 'Single Sign-On', family: 'wic', unit: 'users', period: 'point', appLimitOptions: [null, 5, 10],
     source: { type: 'inventory', key: 'users.sso_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
     measurement: 'Registered users with at least one application assigned (personal apps and Okta first-party apps excluded). Without INVENTORY_DEEP the value falls back to all licensed users (upper bound). Set the application limit (unlimited, 5 or 10) in Entitlements: the 5 and 10 app variants differ only in the number of apps each user may have.' },
   { id: 'wic-sso-apps', name: 'Single Sign-On - applications per user', family: 'wic', unit: 'apps', period: 'point', hidden: true, companionOf: 'wic-sso', deep: true,
     overLimitKeys: { 5: 'users.sso_apps_gt5', 10: 'users.sso_apps_gt10' },
     source: { type: 'inventory', key: 'users.sso_apps_max' }, quality: 'proxy',
-    measurement: 'Highest number of applications assigned to a single user. The 5 / 10 app limit of the Single Sign-On SKU applies per user (not to the organization total); the number of users above the limit is reported when there is one.' + DEEP },
+    measurement: 'Highest number of applications assigned to a single user (bookmarks included; several instances of the same app count once; Okta first-party apps excluded). The 5 / 10 app limit of the Single Sign-On SKU applies per user (not to the organization total); the number of users above the limit is reported when there is one.' + DEEP },
   { id: 'wic-mfa', name: 'Multi-Factor Authentication (MFA)', family: 'wic', unit: 'users', period: 'point', group: 'wic-mfa', deep: true,
     source: { type: 'inventory', key: 'users.mfa_enrolled' }, quality: 'proxy',
     measurement: 'Per the Product Subscription Reference Guide: users in an Active status enrolled in an included factor (Okta Verify Push, SMS, Voice, YubiKey, WebAuthn, U2F, Custom OTP, Smart Card). Counted from each licensed user\'s enrolled factors (needs the okta.factors.read scope and INVENTORY_DEEP=true; one API call per user).' + DEEP },
@@ -139,7 +141,7 @@ export const BUILTIN_SKUS: Sku[] = [
   { id: 'oig-lifecycle', name: 'OIG - Lifecycle Management', family: 'oig', unit: 'users', period: 'point', group: 'wic-lcm', coveredBy: ['wic-lcm'],
     source: { type: 'inventory', key: 'users.provisioning_assigned', fallbackKey: 'users.licensed' }, quality: 'proxy',
     measurement: 'Lifecycle Management activation, sold as part of OIG.' },
-  { id: 'oig-workflows', name: 'OIG - Workflows', family: 'oig', unit: 'users', period: 'point', group: 'wic-workflows', coveredBy: ['wic-workflows'], usersNeedFlows: true,
+  { id: 'oig-workflows', name: 'OIG - Workflows', family: 'oig', unit: 'users', period: 'point', group: 'wic-workflows', coveredBy: ['wic-workflows', 'wic-ud'], usersNeedFlows: true,
     source: { type: 'inventory', key: 'users.licensed' }, quality: 'proxy',
     measurement: 'Users in an active status in an org with at least one active workflow. Flow limits: Light 50 / Medium 150 / Maximum.' },
 
@@ -150,8 +152,8 @@ export const BUILTIN_SKUS: Sku[] = [
 
   // ---------------- Okta for AI Agents (O4AA) ----------------
   { id: 'o4aa-users', name: 'Okta for AI Agents (per user)', family: 'o4aa', unit: 'users', period: 'point',
-    source: { type: 'manual' }, quality: 'manual',
-    measurement: 'A user activates a license once assigned to a registered AI agent in Okta. Discovery of shadow AI does not activate a license. Not derivable from the System Log; enter manually or configure a probe.' },
+    source: { type: 'inventory', key: 'users.ai_agent_assigned' }, quality: 'proxy',
+    measurement: 'Per the Product Subscription Reference Guide: users in an Active status assigned to the sign-on application of an AI agent in Active status. Counted from the agents\' sign-on app assignments (needs the okta.aiAgents.read scope); applications associated only through other agent authentication features are not included.' },
 
   // ---------------- Customer Identity (OCI) ----------------
   { id: 'oci-enterprise', name: 'Customer Identity - Enterprise (base)', family: 'oci', unit: 'amau', period: 'annual',

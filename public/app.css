@@ -62,8 +62,8 @@ details { margin: 8px 0; } summary { cursor: pointer; font-size: 14px; color: va
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, .chip:focus-visible, .tab:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
 .card { box-shadow: var(--shadow); }
 /* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 0 0 22px; overflow-x: auto; scrollbar-width: thin; }
-.tab { background: none; color: var(--text-2); border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 16px; font-size: 14px; font-weight: 600; white-space: nowrap; margin-bottom: -1px; }
+.tabs { display: flex; gap: 2px; box-shadow: inset 0 -1px var(--border); margin: 0 0 22px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.tab { background: none; color: var(--text-2); border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 16px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .tab:hover { filter: none; color: var(--text); background: var(--surface-2); }
 .tab.active { color: var(--info); border-bottom-color: var(--info); }
 .tab-panel[hidden] { display: none; }
@@ -166,4 +166,5 @@ a.icon-btn.gear.active { background: var(--info-bg); color: var(--info); border-
 .danger-zone { border-color: var(--bad); }
 .danger-zone h2 { color: var(--bad); margin-top: 0; }
 
-.sku-card.overage h3, h2.overage { color: var(--bad-strong); }
+.tab.over-tab { color: var(--bad-strong); opacity: 1; }
+.tab.over-tab.active { border-bottom-color: var(--bad-strong); }

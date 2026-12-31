@@ -68,6 +68,20 @@ export class ServiceTokenProvider implements TokenProvider {
 
 export interface HttpResult<T> { data: T; link: string | null }
 
+const REQUEST_TIMEOUT_MS = 60_000;
+
+/** Errors worth retrying: connection reset, DNS, timeout, truncated body. HTTP error statuses are handled separately. */
+const isNetworkError = (e: any) => e instanceof TypeError || e instanceof SyntaxError || e?.name === 'TimeoutError' || e?.name === 'AbortError';
+
+/** Milliseconds to wait so that the collector leaves the rest of the rate limit to other integrations. */
+export function throttleWaitMs(headers: { get(name: string): string | null }, percent: number, now = Date.now()): number {
+  const num = (h: string) => parseInt(headers.get(h) || '', 10);
+  const limit = num('x-rate-limit-limit'), remaining = num('x-rate-limit-remaining'), reset = num('x-rate-limit-reset');
+  if (percent >= 100 || !(limit > 0) || !Number.isFinite(remaining) || !Number.isFinite(reset)) return 0;
+  if (remaining > limit * (1 - percent / 100)) return 0;
+  return Math.min(Math.max(0, reset * 1000 - now + 500), 60_000); // reset is an epoch in SECONDS
+}
+
 export class OktaHttp {
   constructor(private tokens: TokenProvider, private baseUrl = config.okta.orgUrl) {}
 
@@ -79,10 +93,18 @@ export class OktaHttp {
     const url = this.absolute(pathOrUrl);
     let attempt = 0;
     for (;;) {
-      const token = await this.tokens.getToken();
-      const headers: Record<string, string> = { Accept: 'application/json' };
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch(url, { headers });
+      let res: Response, body: any;
+      try {
+        const token = await this.tokens.getToken();
+        const headers: Record<string, string> = { Accept: 'application/json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        res = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        body = res.ok ? await res.json() : res.status === 429 ? null : await res.text();
+      } catch (e: any) {
+        if (!isNetworkError(e) || ++attempt > maxRetries) throw e;
+        await sleep(1000 * attempt);
+        continue;
+      }
 
       if (res.status === 429) {
         if (++attempt > maxRetries) throw new Error('Max retries exceeded for Okta rate limiting');
@@ -97,11 +119,13 @@ export class OktaHttp {
         continue;
       }
       if (!res.ok) {
-        const e: any = new Error(`Okta API ${res.status} for ${url.replace(this.baseUrl, '')}: ${(await res.text()).slice(0, 200)}`);
+        const e: any = new Error(`Okta API ${res.status} for ${url.replace(this.baseUrl, '')}: ${String(body).slice(0, 200)}`);
         e.status = res.status;
         throw e;
       }
-      return { data: (await res.json()) as T, link: res.headers.get('link') };
+      const wait = throttleWaitMs(res.headers, config.collector.rateLimitPercent);
+      if (wait) await sleep(wait);
+      return { data: body as T, link: res.headers.get('link') };
     }
   }
 

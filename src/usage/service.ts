@@ -161,6 +161,14 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
       const rows = rowsOf(sup.id);
       if (rows.length && (!es.length || total(rows) > total(es))) es = rows.map(e => ({ ...e, id: -1, sku_id: sku.id, app_limit: null, includedIn: e.includedIn || sup.name }));
     }
+    // A SKU that comes with another one (Universal Directory: 5 workflows) applies when it is not configured itself.
+    if (!es.length) {
+      for (const base of catalog) {
+        const grant = base.grants?.find(g => g.sku === sku.id);
+        const rows = grant ? rowsOf(base.id) : [];
+        if (grant && rows.length) { es = rows.map(e => ({ ...e, id: -1, sku_id: sku.id, app_limit: grant.appLimit, includedIn: e.includedIn || base.name })); break; }
+      }
+    }
     const unlimited = es.length > 0 && es.every(e => e.unlimited);
     const quantity = es.length && !unlimited ? es.reduce((x, e) => x + e.quantity, 0) : null;
     if (quantity !== null) effQty.set(sku.id, quantity);

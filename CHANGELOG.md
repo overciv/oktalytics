@@ -2,6 +2,10 @@
 
 ## 3.0.0 (feat/platform-v2)
 
+- SSO application count follows the public definition: bookmarks included, instances of the same app counted once, Okta first-party apps excluded.
+- MFA enrollment is checked incrementally (System Log factor events). Okta for AI Agents users are measured from the AI Agents API.
+- Universal Directory entitles 5 workflows when no Workflows SKU is configured.
+- Collector: backfill defaults to 90 days; it uses at most `OKTA_RATE_LIMIT_PERCENT` (50) of each rate limit, retries network errors, keeps its lock alive while running (freed on shutdown, expires after 2 minutes) and always completes the first day of a run.
 - The service app now needs the **Super Administrator** role (Device Access apps are hidden from Read-only Administrator); its scopes stay read-only, and the setup script requests seven more for future metrics.
 - Adaptive MFA entitles MFA for the same quantity. Legacy SKUs have their own section in Entitlements and show in SKU usage only when configured.
 - Workflows track users and active flows separately. Customer Identity API Access Management is measured on non-default custom authorization servers; added its legacy-named SKU, Customer Identity Access Gateway and Core Enterprise Platform.

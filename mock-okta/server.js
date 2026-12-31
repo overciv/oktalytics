@@ -136,6 +136,8 @@ function createMockServer() {
     req.on('end', () => dispatch(req, res, Buffer.concat(chunks).toString()));
   });
   server.management = mgmt.state;
+  server.factorCalls = 0;   // tests: how many users were asked for their factors
+  server.factorEvents = []; // tests: events returned for the factor-change log query
   function dispatch(req, res, rawBody) {
     const base = `http://${req.headers.host}`;
     const url = new URL(req.url, base);
@@ -170,6 +172,7 @@ function createMockServer() {
       const cutoff = Date.now() - 90 * 86400000;
       const effSince = new Date(Math.max(Date.parse(since), cutoff)).toISOString();
       const effUntil = new Date(Math.min(Date.parse(until), Date.now())).toISOString();
+      if ((url.searchParams.get('filter') || '').includes('"user.mfa.factor.')) return paginate(server.factorEvents, limit, '/api/v1/logs', { since, until, limit: String(limit) });
       if ((url.searchParams.get('filter') || '').includes('"workflows.')) {
         const ev = (flow, type, minutes) => ({ eventType: 'workflows.user.flow.' + type, published: new Date(now.getTime() - minutes * 60000).toISOString(), target: [{ id: flow, type: 'Flow' }] });
         return paginate([ev('flow-1', 'activate', 50), ev('flow-2', 'activate', 40), ev('flow-3', 'activate', 30), ev('flow-3', 'deactivate', 20)], limit, '/api/v1/logs', { since, until, limit: String(limit) });
@@ -177,6 +180,17 @@ function createMockServer() {
       const items = logsBetween(effSince, effUntil);
       return paginate(items, limit, '/api/v1/logs', { since, until, limit: String(limit) });
     }
+    if (url.pathname === '/workload-principals/api/v2/ai-agents') return send(200, { data: [
+      { id: 'wlp-1', status: 'ACTIVE', signOnProvider: { appInstanceId: APPS[0].id } },
+      { id: 'wlp-2', status: 'INACTIVE', signOnProvider: { appInstanceId: APPS[1].id } },
+    ], _links: {} });
+    const fm = url.pathname.match(/^\/api\/v1\/users\/([^/]+)\/factors$/);
+    if (fm) {
+      server.factorCalls++;
+      return send(200, hashStr(fm[1]) % 2 ? [{ factorType: 'push', status: 'ACTIVE' }] : [{ factorType: 'question', status: 'ACTIVE' }]);
+    }
+    if (url.pathname === '/api/v1/policies') return send(200, [{ id: 'access-1', status: 'ACTIVE' }]);
+    if (url.pathname === '/api/v1/policies/access-1/rules') return send(200, [{ status: 'ACTIVE', conditions: { network: { connection: 'ZONE' } } }, { status: 'ACTIVE', conditions: {} }]);
     if (url.pathname === '/api/v1/users') return paginate(users(), Math.min(parseInt(url.searchParams.get('limit') || '200', 10), 200), '/api/v1/users', { limit: url.searchParams.get('limit') || '200' });
     if (url.pathname === '/api/v1/apps') return send(200, APPS.map(a => ({ ...a, label: a.label || a.name, status: 'ACTIVE' })));
     const m = url.pathname.match(/^\/api\/v1\/apps\/([^/]+)\/users$/);

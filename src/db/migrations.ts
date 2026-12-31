@@ -96,6 +96,18 @@ ALTER TABLE entitlements ADD COLUMN app_limit INTEGER;          -- application l
 ALTER TABLE entitlements ADD COLUMN quantity2 DOUBLE PRECISION; -- second quantity of combined suites (Customer Identity aMAU)
 `,
   },
+  {
+    id: 3,
+    name: 'mfa enrollment cache',
+    sql: `
+-- Result of the last MFA factor check per user (hashed id), so that only new or changed users are asked again.
+CREATE TABLE mfa_enrollment (
+  member     TEXT PRIMARY KEY,
+  enrolled   BOOLEAN NOT NULL,
+  checked_at TIMESTAMPTZ NOT NULL
+);
+`,
+  },
 ];
 
 export async function runMigrations(db: Db): Promise<void> {

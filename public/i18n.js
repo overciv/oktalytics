@@ -42,6 +42,7 @@
     'Not entitled': ['Non incluso nel contratto', 'Sin derecho contratado', 'Non souscrit', 'Nicht lizenziert'],
     '{n} flows': ['{n} flow', '{n} flujos', '{n} flows', '{n} Flows'],
     'History builds up one point per collection day.': ['Lo storico si costruisce con un punto per ogni giorno di raccolta.', 'El historial se forma con un punto por cada día de recopilación.', 'L’historique se construit avec un point par jour de collecte.', 'Der Verlauf wächst um einen Punkt pro Erfassungstag.'],
+    'Rate limit share (%)': ['Quota del rate limit (%)', 'Cuota del rate limit (%)', 'Part du rate limit (%)', 'Anteil am Rate Limit (%)'],
     'Legacy SKUs': ['SKU legacy', 'SKU heredados', 'SKU historiques', 'Legacy-SKUs'],
     'Covered by {name}': ['Coperto da {name}', 'Cubierto por {name}', 'Couvert par {name}', 'Abgedeckt durch {name}'],
     'Contract year (rolling)': ['Anno contrattuale (mobile)', 'Año de contrato (móvil)', 'Année contractuelle (glissante)', 'Vertragsjahr (rollierend)'],

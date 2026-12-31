@@ -1,5 +1,5 @@
 import { createDb } from './db';
-import { startScheduler } from './scheduler';
+import { startScheduler, handleShutdown } from './scheduler';
 import { runCollection } from './collectors/run';
 import { config } from './config';
 
@@ -12,6 +12,7 @@ async function main() {
     .catch(e => console.error('Startup collection crashed:', e));
   config.collector.schedulerEnabled = true;
   startScheduler(db);
+  handleShutdown(db);
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

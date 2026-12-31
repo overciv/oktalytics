@@ -84,7 +84,7 @@ export const config = {
   collector: {
     schedulerEnabled: bool('SCHEDULER_ENABLED', true),
     cron: env.COLLECT_CRON || '15 * * * *', // hourly at :15
-    backfillDays: Math.min(int('BACKFILL_DAYS', 31), 90), // System Log retention is 90 days
+    backfillDays: Math.min(int('BACKFILL_DAYS', 90), 90), // System Log retention is 90 days
     budgetMs: int('COLLECT_BUDGET_MS', 4 * 60 * 1000), // soft time budget per run (use ~45000 on serverless)
     inventoryEnabled: bool('INVENTORY_ENABLED', true),
     inventoryDeep: bool('INVENTORY_DEEP', false), // per-app user listing to estimate SSO-assigned users (slow on big orgs)
@@ -94,6 +94,10 @@ export const config = {
     oagAppPattern: env.INVENTORY_OAG_APP_PATTERN || 'access.?gateway|\\boag\\b',
     cronSecret: env.CRON_SECRET || '',
     requestDelayMs: int('REQUEST_DELAY_MS', 100),
+    // MFA enrollment: only new or changed users are checked; everybody is checked again after this many days
+    mfaFullRecheckDays: Math.max(1, int('MFA_FULL_RECHECK_DAYS', 30)),
+    // Share of each Okta rate limit the collector may use before it waits for the next window (100 = no throttling)
+    rateLimitPercent: Math.min(100, Math.max(10, int('OKTA_RATE_LIMIT_PERCENT', 50))),
   },
 
   // Secret used to HMAC user IDs before they are stored (aMAU needs distinct users, not identities)

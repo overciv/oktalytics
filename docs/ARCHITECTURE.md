@@ -56,7 +56,7 @@ flowchart TD
 
 ## Storage (migration 1)
 
-`daily_metrics`, `event_counts`, `unique_members` (HMAC-hashed distinct users per scope/day/kind), `inventory_snapshots`, `entitlements`, `manual_usage`, `collector_state`, `collector_runs`, `schema_migrations`. Migrations are append-only strings in `src/db/migrations.ts`.
+`daily_metrics`, `event_counts`, `unique_members` (HMAC-hashed distinct users per scope/day/kind), `inventory_snapshots`, `mfa_enrollment` (hashed user id and enrolled yes/no), `entitlements`, `manual_usage`, `collector_state`, `collector_runs`, `schema_migrations`. Migrations are append-only strings in `src/db/migrations.ts`.
 
 ## Usage engine
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { Db } from '../db';
 import { config } from '../config';
 import { OktaHttp, TokenProvider, ServiceTokenProvider } from '../okta/client';
@@ -32,10 +33,13 @@ export interface Progress {
 export const progress: Progress = { isProcessing: false, daysDone: 0, daysTotal: 0, processedLogs: 0, currentPage: 0, startTime: null };
 
 const LOCK_KEY = 'collector_lock';
-const LOCK_TTL_MS = 15 * 60 * 1000;
+/** A lock not refreshed for this long belongs to a dead process. A running collection refreshes it every LOCK_BEAT_MS. */
+const LOCK_TTL_MS = 2 * 60 * 1000;
+const LOCK_BEAT_MS = 20 * 1000;
+const OWNER = randomUUID();
 
 async function acquireLock(db: Db): Promise<boolean> {
-  const stamp = { at: Date.now() };
+  const stamp = { at: Date.now(), owner: OWNER };
   const r = await db.query(
     `INSERT INTO collector_state (key, value, updated_at) VALUES ($1, $2::jsonb, now())
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
@@ -46,8 +50,21 @@ async function acquireLock(db: Db): Promise<boolean> {
   return r.rows.length > 0;
 }
 
-async function releaseLock(db: Db) {
-  await db.query(`UPDATE collector_state SET value = '{"at":0}'::jsonb WHERE key = $1`, [LOCK_KEY]);
+/** Refresh (at = now) or release (at = 0) the lock, only if this process still owns it. */
+async function stampLock(db: Db, at: number) {
+  await db.query(`UPDATE collector_state SET value = $2::jsonb, updated_at = now() WHERE key = $1 AND value->>'owner' = $3`,
+    [LOCK_KEY, JSON.stringify({ at, owner: OWNER }), OWNER]);
+}
+
+/** True when a collection is running somewhere (this or another process). */
+export async function isCollectionLocked(db: Db): Promise<boolean> {
+  const state = await getState<{ at?: number }>(db, LOCK_KEY);
+  return !!state?.at && state.at >= Date.now() - LOCK_TTL_MS;
+}
+
+/** Called on shutdown: free the lock so the next start can collect at once. */
+export async function releaseHeldLock(db: Db): Promise<void> {
+  await stampLock(db, 0);
 }
 
 function scopesFor(): ScopeAgg[] {
@@ -85,6 +102,10 @@ export async function runCollection(db: Db, opts: RunOptions): Promise<{ status:
   if (progress.isProcessing) return { status: 'busy', logs: 0, daysCollected: 0 };
   if (!(await acquireLock(db))) return { status: 'busy', logs: 0, daysCollected: 0 };
 
+  const beat = setInterval(() => { stampLock(db, Date.now()).catch(e => console.error('Lock refresh failed:', e)); }, LOCK_BEAT_MS);
+  // Holding the lock means no other collection is alive: runs still marked "running" were interrupted.
+  await db.query(`UPDATE collector_runs SET status = 'interrupted', finished_at = now() WHERE status = 'running'`);
+
   const now = opts.now || new Date();
   const today = todayYmd(now);
   const budgetMs = opts.budgetMs ?? config.collector.budgetMs;
@@ -120,7 +141,8 @@ export async function runCollection(db: Db, opts: RunOptions): Promise<{ status:
       if (Date.now() > deadline) { status = 'partial'; details.stoppedBefore = day; break; }
       progress.currentDay = day;
       const scopes = scopesFor();
-      const r = await collectDay(http, day, scopes, deadline);
+      // The first day of a run is never cut short, so a day longer than the time budget still completes.
+      const r = await collectDay(http, day, scopes, daysCollected ? deadline : Infinity);
       logsTotal += r.logs; pagesTotal += r.pages;
       if (!r.done) { status = 'partial'; details.stoppedMidDay = day; break; }
       for (const s of scopes) await saveDay(db, s.scope, day, s.day(day), true);
@@ -129,11 +151,12 @@ export async function runCollection(db: Db, opts: RunOptions): Promise<{ status:
       progress.daysDone++;
     }
 
-    if (config.collector.inventoryEnabled && Date.now() < deadline + 30_000) {
+    if (config.collector.inventoryEnabled && (opts.trigger !== 'cron-endpoint' || Date.now() < deadline + 30_000)) {
       try {
-        const inv = await collectInventory(http);
+        const inv = await collectInventory(http, db);
         await saveInventory(db, today, inv.values);
         details.inventoryNotes = inv.notes;
+        details.mfaChecked = inv.mfaChecked;
         details.inventoryKeys = Object.keys(inv.values).length;
       } catch (e: any) {
         details.inventoryNotes.push(`inventory failed: ${e?.message || e}`);
@@ -149,7 +172,8 @@ export async function runCollection(db: Db, opts: RunOptions): Promise<{ status:
     `UPDATE collector_runs SET status = $2, finished_at = now(), logs_processed = $3, pages = $4, error = $5, details = $6::jsonb WHERE id = $1`,
     [runId, status, logsTotal, pagesTotal, error || null, JSON.stringify(details)]
   );
-  await releaseLock(db);
+  clearInterval(beat);
+  await stampLock(db, 0);
   progress.isProcessing = false;
   progress.error = error;
   progress.lastResult = status;

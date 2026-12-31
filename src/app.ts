@@ -8,7 +8,7 @@ import { loadCatalog, catalogInfo } from './catalog/catalog';
 import { computeUsageFull, listEntitlements, latestInventory } from './usage/service';
 import { dedupeEntitlements, entitlementWarnings } from './usage/bundles';
 import { legacyMetrics, getState } from './store/metrics';
-import { runCollection, progress } from './collectors/run';
+import { runCollection, progress, isCollectionLocked } from './collectors/run';
 import { StaticTokenProvider } from './okta/client';
 import { today as todayYmd } from './util/dates';
 
@@ -95,7 +95,7 @@ export async function buildApp(db: Db): Promise<Express> {
 
   // Manual refresh uses the service app when configured, otherwise the logged-in admin's token
   app.post('/api/fetch-metrics', requireAdmin, async (req, res) => {
-    if (progress.isProcessing) return res.status(429).json({ success: false, error: 'Processing already in progress' });
+    if (progress.isProcessing || await isCollectionLocked(db)) return res.status(429).json({ success: false, error: 'Processing already in progress' });
     const tokens = config.service.mode === 'none' && req.authUser?.accessToken ? new StaticTokenProvider(req.authUser.accessToken) : undefined;
     res.json({ success: true, message: 'Collection started. Use /api/progress to track it.', processing: true });
     runCollection(db, { trigger: 'manual', tokens, full: !!req.body?.full })
@@ -104,7 +104,7 @@ export async function buildApp(db: Db): Promise<Express> {
 
   app.post('/api/clear-cache', requireAdmin, async (_req, res) => {
     // Kept for API compatibility: re-collect from scratch instead of deleting stored history.
-    await db.query(`DELETE FROM collector_state WHERE key = 'logs_cursor'`);
+    await db.query(`DELETE FROM collector_state WHERE key IN ('logs_cursor', 'mfa_check')`);
     res.json({ success: true, message: 'Collection cursor reset: the next run re-collects the whole backfill window. Stored history is kept.' });
   });
 
@@ -164,7 +164,7 @@ export async function buildApp(db: Db): Promise<Express> {
       sections: [
         { title: 'Application', items: [['Base URL', c.appBaseUrl], ['Environment', c.nodeEnv], ['Authentication mode', c.authMode], ['Login bypass (localhost testing)', c.disableLoginLocalhost ? 'enabled' : 'off'], ['Admin group', c.adminGroup || '(none: admin_access role claim)']] },
         { title: 'Okta', items: [['Org URL', c.okta.orgUrl || '(not set)'], ['Dashboard login client', c.okta.clientId ? 'configured' : 'not set'], ['Service app (collector)', c.service.mode === 'none' ? 'none' : (c.service.clientId ? 'configured' : 'not set')], ['Service scopes', c.service.scopes.join(', ')], ['Monitored apps', String(c.apps.length)]] },
-        { title: 'Collection', items: [['Scheduler', c.collector.schedulerEnabled ? 'enabled' : 'disabled'], ['Schedule (cron)', c.collector.cron], ['Backfill window (days)', String(c.collector.backfillDays)], ['Time budget per run (ms)', String(c.collector.budgetMs)], ['Inventory', c.collector.inventoryEnabled ? 'enabled' : 'disabled'], ['Deep inventory (per-app users)', c.collector.inventoryDeep ? 'enabled' : 'off'], ['Max users listed', String(c.collector.inventoryMaxUsers)], ['Device Access app pattern', c.collector.odaAppPattern], ['Access Gateway app pattern', c.collector.oagAppPattern]] },
+        { title: 'Collection', items: [['Scheduler', c.collector.schedulerEnabled ? 'enabled' : 'disabled'], ['Schedule (cron)', c.collector.cron], ['Rate limit share (%)', String(c.collector.rateLimitPercent)], ['Backfill window (days)', String(c.collector.backfillDays)], ['Time budget per run (ms)', String(c.collector.budgetMs)], ['Inventory', c.collector.inventoryEnabled ? 'enabled' : 'disabled'], ['Deep inventory (per-app users)', c.collector.inventoryDeep ? 'enabled' : 'off'], ['Max users listed', String(c.collector.inventoryMaxUsers)], ['Device Access app pattern', c.collector.odaAppPattern], ['Access Gateway app pattern', c.collector.oagAppPattern]] },
         { title: 'Storage', items: [['Database', c.databaseUrl.startsWith('postgres') ? 'PostgreSQL' : 'embedded (PGlite, dev only)'], ['Secrets (session, hash, cron)', 'set via environment, never shown']] },
         { title: 'SKU catalog', items: [['Built-in SKUs', String(cat.builtin)], ['Local additions', String(cat.extra)]] },
       ],
