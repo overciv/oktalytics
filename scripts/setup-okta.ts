@@ -13,7 +13,8 @@
  *          --no-env  --keys-dir <dir>  --remove-api-key (blank OKTA_API_KEY in .env at the end)  --env <path>
  *
  * Secrets (API token, private keys) are never printed. Needs OKTA_ORG_URL and OKTA_API_KEY in .env or the environment.
- * The API token's user must be a Super Administrator (to create apps, groups and assign a role to the service app).
+ * The API token's user must be a Super Administrator (to create apps, groups and assign the Super Administrator role to the service app).
+ * The service app gets Super Administrator (needed to see the Okta Device Access apps) with read-only OAuth scopes only.
  */
 import fs from 'fs';
 import path from 'path';
@@ -34,7 +35,7 @@ const NAME = opt('name') || 'Oktalytics';
 const ADMIN_GROUP = opt('admin-group') || 'oktalytics-admins';
 const VIEWER_GROUP = opt('viewer-group') || 'oktalytics-viewers';
 const APP_BASE_URL = (opt('app-base-url') || process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-const SERVICE_SCOPES = ['okta.logs.read', 'okta.users.read', 'okta.apps.read', 'okta.authorizationServers.read', 'okta.groups.read'];
+const SERVICE_SCOPES = ['okta.logs.read', 'okta.users.read', 'okta.apps.read', 'okta.authorizationServers.read', 'okta.groups.read', 'okta.factors.read', 'okta.policies.read', 'okta.rateLimits.read', 'okta.idps.read', 'okta.riskProviders.read', 'okta.aiAgents.read', 'okta.authenticators.read', 'okta.botProtection.read', 'okta.capabilities.read'];
 const KEYS_DIR = path.resolve(opt('keys-dir') || 'keys');
 
 function die(msg: string): never { console.error(`\n✖ ${msg}`); process.exit(1); }
@@ -247,8 +248,9 @@ async function main() {
     log(`  scopes granted: ${SERVICE_SCOPES.join(', ')}`);
     const roles = await api<any>('GET', `/oauth2/v1/clients/${svc.clientId}/roles`, undefined, [404]);
     const list: any[] = Array.isArray(roles) ? roles : roles?.value || roles?.roles || [];
-    if (list.some(r => r.type === 'READ_ONLY_ADMIN')) log('  role READ_ONLY_ADMIN already assigned');
-    else { await api('POST', `/oauth2/v1/clients/${svc.clientId}/roles`, { type: 'READ_ONLY_ADMIN' }); log('  role READ_ONLY_ADMIN assigned'); }
+    // Super Administrator is needed to see some apps (Okta Device Access). The granted scopes are all read-only.
+    if (list.some(r => r.type === 'SUPER_ADMIN')) log('  role SUPER_ADMIN already assigned');
+    else { await api('POST', `/oauth2/v1/clients/${svc.clientId}/roles`, { type: 'SUPER_ADMIN' }); log('  role SUPER_ADMIN assigned'); }
   }
 
   if (flag('no-env')) { log('\n--no-env: .env not modified.'); }

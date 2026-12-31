@@ -16,8 +16,8 @@ flowchart LR
   S[setup-okta script<br/>or manual steps] --> G[Groups: admins, viewers]
   S --> L[Login app<br/>OIDC web, private_key_jwt]
   S --> V[Service app<br/>client_credentials, private_key_jwt]
-  V --> SC[5 read scopes]
-  V --> RO[Read-only Administrator role]
+  V --> SC[read-only scopes]
+  V --> RO[Super Administrator role]
   S --> K[RSA keys in ./keys]
   S --> E[.env]
   G --> L
@@ -25,7 +25,12 @@ flowchart LR
 
 - Groups `oktalytics-admins` (dashboard admins) and `oktalytics-viewers` (read-only).
 - **Login app**: OIDC web app, authorization code, `private_key_jwt`, assigned to both groups.
-- **Service app**: API Services app, `client_credentials`, `private_key_jwt`, DPoP off, scopes `okta.logs.read`, `okta.users.read`, `okta.apps.read`, `okta.authorizationServers.read`, `okta.groups.read`, role Read-only Administrator. Used by the collector and the scheduler.
+- **Service app**: API Services app, `client_credentials`, `private_key_jwt`, DPoP off, scopes `okta.logs.read`, `okta.users.read`, `okta.apps.read`, `okta.authorizationServers.read`, `okta.groups.read`, `okta.factors.read`, `okta.policies.read`, `okta.rateLimits.read`, `okta.idps.read`, `okta.riskProviders.read`, `okta.aiAgents.read`, `okta.authenticators.read`, `okta.botProtection.read`, `okta.capabilities.read` (the last seven are for future metrics: rate limits, inbound federation, ITP, O4AA), role **Super Administrator**. Used by the collector and the scheduler.
+
+> **Why Super Administrator.** With the Read-only Administrator role the Management API does not return some applications, in particular the Okta Device Access apps (`desktop_logon`, `macos_platform_sso`): they are missing from the app list and a direct read answers `403`, so Device Access is counted as 0. The service app only holds `*.read` scopes, and an Okta service app can do no more than its granted scopes allow, so it cannot change the org. Still, protect its private key accordingly (it can read everything those scopes cover). Assigning the role requires a Super Administrator.
+>
+> **Existing installations:** add the role and grant the new scopes, then update `OKTA_SERVICE_SCOPES` in `.env` if it is set: it overrides the defaults, and scopes granted in Okta but not listed there are never requested.
+
 - Two RSA key pairs in `./keys/` (git-ignored). Only the public keys go to Okta.
 
 ### Option A: automated (needs a temporary API token)
@@ -68,8 +73,8 @@ The script is idempotent (re-running updates instead of duplicating) and never p
 
 4. **Service app.** Applications > Create App Integration > API Services.
    - Client authentication: Public key / Private key; paste the service public JWK from step 1. Under General Settings, leave "Require Demonstrating Proof of Possession (DPoP) header" **off**.
-   - Okta API Scopes tab: Grant `okta.logs.read`, `okta.users.read`, `okta.apps.read`, `okta.authorizationServers.read`, `okta.groups.read`.
-   - Admin roles tab: Edit assignments > add **Read-only Administrator**.
+   - Okta API Scopes tab: Grant `okta.logs.read`, `okta.users.read`, `okta.apps.read`, `okta.authorizationServers.read`, `okta.groups.read`, `okta.factors.read`, `okta.policies.read`, `okta.rateLimits.read`, `okta.idps.read`, `okta.riskProviders.read`, `okta.aiAgents.read`, `okta.authenticators.read`, `okta.botProtection.read`, `okta.capabilities.read` (the last seven are for future metrics: rate limits, inbound federation, ITP, O4AA).
+   - Admin roles tab: Edit assignments > add **Super Administrator** (see "Why Super Administrator" above).
    - Copy the Client ID to `OKTA_SERVICE_CLIENT_ID`. Set `OKTA_SERVICE_PRIVATE_KEY_PATH` and `OKTA_SERVICE_PRIVATE_KEY_ID`.
 
    > 📷 **Screenshot placeholder** `docs/images/okta-service-app.png`: client credentials, public key and DPoP off.

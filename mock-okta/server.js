@@ -12,7 +12,7 @@ const APPS = [
   { id: '0oaMOCKcustomerportal3', name: 'Customer Portal (mock)', signOnMode: 'OPENID_CONNECT', features: [] },
   { id: '0oaMOCKmobileapp0004', name: 'Mobile App (mock)', signOnMode: 'OPENID_CONNECT', features: [] },
   { id: '0oaMOCKwiki000000005', name: 'Wiki (mock)', signOnMode: 'BOOKMARK', features: [] },
-  { id: '0oaMOCKdeviceaccess06', name: 'Okta Device Access (mock)', signOnMode: 'OPENID_CONNECT', features: [] },
+  { id: '0oaMOCKdeviceaccess06', name: 'desktop_logon', label: 'Desktop MFA', signOnMode: 'OPENID_CONNECT', features: [] },
   { id: '0oaMOCKaccessgateway07', name: 'Access Gateway (mock)', signOnMode: 'SAML_2_0', features: [] },
 ];
 const M2M_CLIENT = '0oaMOCKm2mservice006';
@@ -77,6 +77,8 @@ function eventsForDay(day) {
         push(sec + 9, { eventType: 'user.authentication.auth_via_mfa', u, debug: dbg });
         push(sec + 10, { eventType: 'user.session.start', u, debug: dbg, target: r() < wicRatio ? appTarget(app) : [] });
         push(sec + 11, { eventType: 'user.authentication.sso', u, debug: dbg, target: appTarget(app) });
+        // a tenth of the users call an API protected by a custom (non-default) authorization server
+        if (u % 10 === 0) push(sec + 14, { eventType: 'app.oauth2.as.token.grant.access_token', u, debug: { grantType: 'authorization_code', requestUri: '/oauth2/aus-api/v1/token' } });
         if (r() < 0.45) push(sec + 12, { eventType: 'app.oauth2.token.grant.access_token', u, target: appTarget(APPS[2]), debug: { grantType: 'authorization_code' } });
         if (r() < 0.3) push(sec + 13, { eventType: 'app.oauth2.token.grant.id_token', u, target: appTarget(APPS[2]), debug: { grantType: 'authorization_code' } });
       } else {
@@ -168,11 +170,15 @@ function createMockServer() {
       const cutoff = Date.now() - 90 * 86400000;
       const effSince = new Date(Math.max(Date.parse(since), cutoff)).toISOString();
       const effUntil = new Date(Math.min(Date.parse(until), Date.now())).toISOString();
+      if ((url.searchParams.get('filter') || '').includes('"workflows.')) {
+        const ev = (flow, type, minutes) => ({ eventType: 'workflows.user.flow.' + type, published: new Date(now.getTime() - minutes * 60000).toISOString(), target: [{ id: flow, type: 'Flow' }] });
+        return paginate([ev('flow-1', 'activate', 50), ev('flow-2', 'activate', 40), ev('flow-3', 'activate', 30), ev('flow-3', 'deactivate', 20)], limit, '/api/v1/logs', { since, until, limit: String(limit) });
+      }
       const items = logsBetween(effSince, effUntil);
       return paginate(items, limit, '/api/v1/logs', { since, until, limit: String(limit) });
     }
     if (url.pathname === '/api/v1/users') return paginate(users(), Math.min(parseInt(url.searchParams.get('limit') || '200', 10), 200), '/api/v1/users', { limit: url.searchParams.get('limit') || '200' });
-    if (url.pathname === '/api/v1/apps') return send(200, APPS.map(a => ({ ...a, label: a.name, status: 'ACTIVE' })));
+    if (url.pathname === '/api/v1/apps') return send(200, APPS.map(a => ({ ...a, label: a.label || a.name, status: 'ACTIVE' })));
     const m = url.pathname.match(/^\/api\/v1\/apps\/([^/]+)\/users$/);
     if (m) {
       const app = APPS.find(a => a.id === m[1]);

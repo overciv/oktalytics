@@ -25,7 +25,7 @@ export async function listEntitlements(db: Db): Promise<Entitlement[]> {
 
 export async function latestInventory(db: Db): Promise<Record<string, { value: number; day: string }>> {
   const r = await db.query<{ key: string; value: number; day: string }>(
-    `SELECT DISTINCT ON (key) key, value, day FROM inventory_snapshots ORDER BY key, day DESC`);
+    `SELECT key, value, day FROM inventory_snapshots WHERE day = (SELECT MAX(day) FROM inventory_snapshots)`);
   const out: Record<string, { value: number; day: string }> = {};
   for (const row of r.rows) out[row.key] = { value: Number(row.value), day: String(row.day).slice(0, 10) };
   return out;
@@ -55,6 +55,8 @@ export interface SkuUsage {
   appLimit?: number | null;
   /** Number of users above the SSO app limit (needs INVENTORY_DEEP) */
   overLimitUsers?: number;
+  /** Not configured, but the same usage is covered by this configured SKU */
+  coveredBy?: string;
   /** Annual SKU with no end date: measured over rolling 12-month contract years */
   permanent?: boolean;
   /** Usage over time (point-in-time SKUs; annual SKUs expose annual.buckets) */
@@ -110,18 +112,68 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
   const out: SkuUsage[] = [];
   const effQty = new Map<string, number>();
 
+  /** Companion metric measured against the parent's limit: applications (SSO apps per user, LCM OIN apps) or active workflows. */
+  async function addCompanion(parent: Sku, ent: EffectiveEnt | null, includedIn?: string): Promise<void> {
+    const comp = catalog.find(c => c.companionOf === parent.id);
+    if (!comp || !ent || comp.source.type !== 'inventory') return;
+    const flows = comp.unit === 'flows';
+    const limit = ent.app_limit; // null = unlimited
+    const measured = inv[comp.source.key];
+    const manual = comp.manualEntry ? await latestManual(db, comp.id) : null;
+    const useManual = !!manual && (!measured || manual.day >= measured.day);
+    const hit = useManual ? manual! : measured;
+    const cu: SkuUsage = { sku: comp, entitlement: ent, quantity: limit, current: hit ? hit.value : null, pct: null, status: 'nodata', asOf: hit?.day || null,
+      basis: useManual ? 'Manually entered value.'
+        : hit ? (flows ? 'Lower bound: flows activated or run in the last 90 days of the System Log.' : `Inventory snapshot (${comp.source.key}).`)
+        : flows ? 'No active workflow seen in the System Log: enter the number in Entitlements > Manual usage.'
+        : 'No data yet: this metric needs INVENTORY_DEEP=true and a collection run.',
+      alerts: [], includedIn, unlimited: limit === null || undefined, appLimit: limit,
+      history: (useManual ? manualBy.get(comp.id) : invHist.get(comp.source.key)) || [] };
+    if (hit) {
+      if (limit === null) cu.status = 'info';
+      else {
+        cu.pct = (hit.value / limit) * 100;
+        cu.status = hit.value > limit ? 'over' : cu.pct >= 90 ? 'warning' : 'ok';
+        const overKey = comp.overLimitKeys?.[limit];
+        const over = overKey ? inv[overKey]?.value : undefined;
+        if (over !== undefined) cu.overLimitUsers = over;
+        if (hit.value > limit) cu.alerts.push(flows
+          ? { code: 'FLOW_LIMIT_EXCEEDED', level: 'critical', params: { limit, flows: Math.round(hit.value) }, message: `${Math.round(hit.value)} active workflows exceed the limit of ${limit}.` }
+          : !comp.overLimitKeys // counts applications of the org (LCM OIN apps), not applications per user
+          ? { code: 'APP_COUNT_EXCEEDED', level: 'critical', params: { limit, apps: Math.round(hit.value) }, message: `${Math.round(hit.value)} applications in use exceed the limit of ${limit}.` }
+          : { code: 'APP_LIMIT_EXCEEDED', level: 'critical', params: { limit, users: over ?? null },
+              message: `${over !== undefined ? `${Math.round(over).toLocaleString('en-US')} user(s) have` : 'Some users have'} more than ${limit} applications assigned (highest: ${Math.round(hit.value)}).` });
+      }
+    }
+    out.push(cu);
+  }
+
   for (const sku of catalog) {
     if (sku.bundle) continue; // suites are bundles: their components are measured instead
-    let es: EffectiveEnt[] = entitlements.filter(e => e.sku_id === sku.id);
-    if (es.some(e => e.includedIn)) es = es.filter(e => e.includedIn); // the suite wins over a duplicate direct row
+    const rowsOf = (id: string) => {
+      const rows = entitlements.filter(e => e.sku_id === id);
+      return rows.some(e => e.includedIn) ? rows.filter(e => e.includedIn) : rows; // the suite wins over a duplicate direct row
+    };
+    const total = (rows: EffectiveEnt[]) => rows.reduce((x, e) => x + (e.unlimited ? Infinity : e.quantity), 0);
+    let es: EffectiveEnt[] = rowsOf(sku.id);
+    // A SKU that includes this one (Adaptive MFA includes MFA) entitles at least the same quantity.
+    for (const sup of catalog.filter(c => c.includes?.includes(sku.id))) {
+      const rows = rowsOf(sup.id);
+      if (rows.length && (!es.length || total(rows) > total(es))) es = rows.map(e => ({ ...e, id: -1, sku_id: sku.id, app_limit: null, includedIn: e.includedIn || sup.name }));
+    }
     const unlimited = es.length > 0 && es.every(e => e.unlimited);
     const quantity = es.length && !unlimited ? es.reduce((x, e) => x + e.quantity, 0) : null;
     if (quantity !== null) effQty.set(sku.id, quantity);
     const includedIn = es.find(e => e.includedIn)?.includedIn;
     const usage: SkuUsage = { sku, entitlement: null, quantity, current: null, pct: null, status: 'unconfigured', asOf: null, basis: '', alerts: [], history: [], includedIn, unlimited: unlimited || undefined };
-    if (sku.companionOf) continue; // handled below with its parent
+    if (sku.companionOf) continue; // handled with its parent
+    if (sku.legacy && !es.length) continue; // legacy SKUs are only shown when configured
+    if (!es.length && sku.coveredBy && !(sku.coveredUnlessKey && (inv[sku.coveredUnlessKey]?.value || 0) > 0)) {
+      const by = sku.coveredBy.find(id => entitlements.some(e => e.sku_id === id));
+      if (by) usage.coveredBy = byId.get(by)?.name || by;
+    }
 
-    if (sku.period === 'annual') {
+    if (sku.period === 'annual' && sku.source.type !== 'manual') {
       const ent = pickTerm(es, today);
       usage.entitlement = ent;
       if (!ent || !ent.term_start) {
@@ -129,6 +181,7 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
         usage.status = ent ? 'warning' : 'unconfigured';
         if (ent && !ent.term_start) usage.alerts.push({ code: 'NO_TERM_START', level: 'warning', message: 'This annual SKU needs a contract start date (Order Form start).' });
         out.push(usage);
+        await addCompanion(sku, ent, includedIn);
         continue;
       }
       const permanent = ent.term_months === null;
@@ -137,7 +190,7 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
       usage.permanent = permanent || undefined;
       const measureMonth = async (start: string, end: string) => {
         if (sku.source.type === 'm2m') return sumCounter(db, 'all', 'm2mTokens', start, end);
-        return distinctMembers(db, 'all', 'amau', start, end);
+        return distinctMembers(db, 'all', sku.source.type === 'apiam' ? 'apiam' : 'amau', start, end);
       };
       const months = new Map<string, number>();
       for (let i = 0; i < termMonths; i++) {
@@ -160,6 +213,8 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
       usage.alerts = [...annual.alerts];
       usage.basis = sku.source.type === 'm2m'
         ? 'Client-credentials access tokens in the contract year (System Log).'
+        : sku.source.type === 'apiam'
+        ? 'Distinct users with a token on a non-default custom authorization server, per contract month, summed over the contract year (System Log).'
         : 'Distinct active users per contract month summed over the contract year (System Log; approximates the official aMAU).';
       if (permanent) usage.basis += ' No end date configured: measured over rolling 12-month contract years from the start date.';
       if (unlimited || quantity === null) usage.status = 'info';
@@ -174,10 +229,11 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
         }
       }
       out.push(usage);
+      await addCompanion(sku, ent, includedIn);
       continue;
     }
 
-    // Point-in-time SKUs
+    // Point-in-time SKUs (and annual SKUs that can only be entered manually)
     const ent = es[0] || null;
     usage.entitlement = ent;
     let value: number | null = null;
@@ -193,6 +249,11 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
       } else {
         usage.basis = sku.deep ? 'No data yet: this metric needs INVENTORY_DEEP=true and a collection run.' : 'No inventory data collected yet.';
       }
+    }
+    if (sku.usersNeedFlows) {
+      const m = await latestManual(db, 'wic-workflows-flows');
+      if (m && m.value === 0) { value = 0; usage.basis = 'No active workflow (manual flow count is 0).'; }
+      else if (!m && !inv['workflows.flows_seen_active'] && !es.length) { value = null; usage.basis = 'No active workflow seen in the System Log.'; }
     }
     const manual = await latestManual(db, sku.id);
     if (manual && (value === null || sku.source.type === 'manual' || (usage.asOf && manual.day >= usage.asOf))) {
@@ -217,30 +278,7 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
     if (sku.quality === 'proxy' && value !== null) usage.alerts.push({ code: 'PROXY', level: 'info', message: 'Approximation of the official measurement; confirm with Subscription/Compliance Manager before commercial decisions.' });
     if (sku.appLimitOptions) usage.appLimit = ent ? ent.app_limit : null;
     out.push(usage);
-
-    // Companion metric: applications (SSO apps per user, LCM OIN apps) against the application limit
-    const comp = catalog.find(c => c.companionOf === sku.id);
-    if (comp && ent) {
-      const limit = ent.app_limit; // null = unlimited
-      const cInv = comp.source.type === 'inventory' ? inv[comp.source.key] : undefined;
-      const cu: SkuUsage = { sku: comp, entitlement: ent, quantity: limit, current: cInv ? cInv.value : null, pct: null, status: 'nodata', asOf: cInv?.day || null,
-        basis: cInv ? `Inventory snapshot (${(comp.source as any).key}).` : 'No data yet: this metric needs INVENTORY_DEEP=true and a collection run.',
-        alerts: [], includedIn, unlimited: limit === null || undefined, appLimit: limit,
-        history: comp.source.type === 'inventory' ? (await inventoryHistory(db, [comp.source.key])).get(comp.source.key) || [] : [] };
-      if (cInv) {
-        if (limit === null) cu.status = 'info';
-        else {
-          cu.pct = (cInv.value / limit) * 100;
-          cu.status = cInv.value > limit ? 'over' : cu.pct >= 90 ? 'warning' : 'ok';
-          const overKey = comp.overLimitKeys?.[limit];
-          const over = overKey ? inv[overKey]?.value : undefined;
-          if (over !== undefined) cu.overLimitUsers = over;
-          if (cInv.value > limit) cu.alerts.push({ code: 'APP_LIMIT_EXCEEDED', level: 'critical', params: { limit, users: over ?? null },
-            message: `${over !== undefined ? `${Math.round(over).toLocaleString('en-US')} user(s) have` : 'Some users have'} more than ${limit} applications assigned (highest: ${Math.round(cInv.value)}).` });
-        }
-      }
-      out.push(cu);
-    }
+    await addCompanion(sku, ent, includedIn);
   }
 
   // Quantities that cannot exceed another SKU's quantity (LCM <= UD, API AM / Access Gateway <= SSO)
@@ -249,6 +287,11 @@ export async function computeUsageFull(db: Db, now: Date = new Date()): Promise<
     if (cap && u.quantity !== null && effQty.has(cap) && u.quantity > effQty.get(cap)!) {
       u.alerts.push({ code: 'CAPPED_BY', level: 'warning', params: { other: byId.get(cap)?.name || cap },
         message: `The quantity cannot exceed the ${byId.get(cap)?.name || cap} quantity (${effQty.get(cap)!.toLocaleString('en-US')}).` });
+    }
+    const match = u.sku.mustMatch;
+    if (match && u.quantity !== null && effQty.has(match) && u.quantity !== effQty.get(match)) {
+      u.alerts.push({ code: 'MUST_MATCH', level: 'warning', params: { other: byId.get(match)?.name || match },
+        message: `The quantity must match the ${byId.get(match)?.name || match} quantity (${effQty.get(match)!.toLocaleString('en-US')}).` });
     }
   }
   return { usage: out, warnings };

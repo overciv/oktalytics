@@ -12,6 +12,10 @@ services:
       timeout: 3s
       retries: 20
 
+  db:
+    volumes:
+      - pgdata-mock:/var/lib/postgresql/data   # separate from the real-tenant data
+
   app:
     depends_on: !override
       db: { condition: service_healthy }
@@ -34,3 +38,6 @@ services:
       SESSION_SECRET: local-dev-secret
       HASH_SECRET: local-dev-hash-secret
       CRON_SECRET: local-cron-secret
+
+volumes:
+  pgdata-mock:

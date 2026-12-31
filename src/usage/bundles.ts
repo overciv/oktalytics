@@ -31,7 +31,10 @@ export function expandEntitlements(entitlements: EntLike[], catalog: Sku[]): Eff
   for (const e of entitlements) {
     const sku = byId.get(e.sku_id);
     if (!sku) continue;
-    if (!sku.bundle) { out.push({ ...e }); continue; }
+    if (!sku.bundle) {
+      out.push({ ...e });
+      continue;
+    }
     for (const b of sku.bundle) {
       const c = byId.get(b.sku);
       if (!c) continue; // component not in this catalog

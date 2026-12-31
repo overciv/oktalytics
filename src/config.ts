@@ -76,7 +76,7 @@ export const config = {
     privateKeyPath: env.OKTA_SERVICE_PRIVATE_KEY_PATH || '',
     privateKeyInline: inlineKey('OKTA_SERVICE_PRIVATE_KEY'),
     privateKeyId: env.OKTA_SERVICE_PRIVATE_KEY_ID || '',
-    scopes: list('OKTA_SERVICE_SCOPES', ['okta.logs.read', 'okta.users.read', 'okta.apps.read', 'okta.authorizationServers.read', ...(env.OKTA_ADMIN_GROUP ? ['okta.groups.read'] : [])]),
+    scopes: list('OKTA_SERVICE_SCOPES', ['okta.logs.read', 'okta.users.read', 'okta.apps.read', 'okta.authorizationServers.read', 'okta.factors.read', 'okta.policies.read', ...(env.OKTA_ADMIN_GROUP ? ['okta.groups.read'] : [])]),
   },
 
   apps: parseApps(),
@@ -90,7 +90,7 @@ export const config = {
     inventoryDeep: bool('INVENTORY_DEEP', false), // per-app user listing to estimate SSO-assigned users (slow on big orgs)
     inventoryMaxUsers: int('INVENTORY_MAX_USERS', 200000),
     // Regular expressions (case-insensitive) matched on the application name/label to find Okta Device Access and Access Gateway apps.
-    odaAppPattern: env.INVENTORY_ODA_APP_PATTERN || 'device.?access|desktop.?(mfa|password)',
+    odaAppPattern: env.INVENTORY_ODA_APP_PATTERN || '',
     oagAppPattern: env.INVENTORY_OAG_APP_PATTERN || 'access.?gateway|\\boag\\b',
     cronSecret: env.CRON_SECRET || '',
     requestDelayMs: int('REQUEST_DELAY_MS', 100),

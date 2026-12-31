@@ -33,23 +33,27 @@
 
 ## SKUs that are not (fully) measurable from the Okta API
 
-Entered manually (Entitlements > Manual usage): MFA / Adaptive MFA enrolment (no inventory of paid authenticators), Identity Threat Protection, ISPM integrations, Workflows (flow counts need the Workflows API), Okta Privileged Access resource units, Okta for AI Agents users, OIG Access Governance (proxied with licensed users).
+Entered manually (Entitlements > Manual usage): Identity Threat Protection, ISPM integrations, Workflows (flow counts need the Workflows API), Okta Privileged Access resource units, Okta for AI Agents users, OIG Access Governance (proxied with licensed users).
 
 Measured with caveats (marked "estimate"):
 - Single Sign-On, Lifecycle Management: per-application user listing (`INVENTORY_DEEP=true`); LCM "OIN apps" cannot tell OIN apps from custom SCIM integrations (name heuristic).
-- Okta Device Access and Access Gateway: derived from users assigned to apps matching `INVENTORY_ODA_APP_PATTERN` / `INVENTORY_OAG_APP_PATTERN` (name heuristic, see the follow-up list below).
+- Okta Device Access: users assigned to the OIN apps `desktop_logon` / `macos_platform_sso`. Access Gateway: derived from users assigned to apps matching `INVENTORY_OAG_APP_PATTERN` (name heuristic, see the follow-up list below).
 - API Access Management: users assigned to OIDC apps covered by an active custom authorization server policy; policies that use other client conditions are not modelled.
 - Customer Identity add-ons (MFA, SSO, LCM...) reuse the base aMAU (no per-product filter). NHI tokens count client-credentials only (on-behalf-of exchange is not separated in the System Log mapping).
 
 ## Follow-up: find a way to count the SKUs we do not count yet
 
 Check whether the Okta APIs or System Log allow measuring each of these (re-check on every Product Subscription Reference Guide update):
-- [ ] Device Access and Access Gateway: replace the app-name regex with a reliable identifier (app id / OIN `name` of the Desktop MFA, Platform SSO and Access Gateway system apps) so the count does not depend on admin labels. Device Access also covers apps whose sign-on policy has an Advanced Posture Check (policy rules API per app).
-- [ ] MFA / Adaptive MFA: users with an enrolled factor or an MFA event (`user.authentication.auth_via_mfa`, factors API).
+- [x] Device Access: detected by OIN app name (`desktop_logon`, `macos_platform_sso`). Still open: apps whose sign-on policy has an Advanced Posture Check (policy rules API per app).
+- [ ] Access Gateway: find a reliable identifier (the OIN `name` of the protected apps is tenant-specific, e.g. `<org>_oag...`); today a name/label regex (`INVENTORY_OAG_APP_PATTERN`). Check the Access Gateway admin docs/API for a marker.
+- [x] MFA / Adaptive MFA: measured as Active users enrolled in an included factor (PSRG definition) via `GET /api/v1/users/{id}/factors` (one call per user, needs `okta.factors.read` and `INVENTORY_DEEP`; verify on a real tenant and on big orgs). The contextual-policy count (`policies.contextual_rules`, `okta.policies.read`) only decides whether Adaptive MFA is flagged when MFA alone is configured; per-user policy coverage and ThreatInsight are open.
 - [ ] Identity Threat Protection: users covered by an ITP policy / entity risk events.
 - [ ] ISPM: number of connected integrations (no public endpoint known).
-- [ ] Workflows: flow count (Workflows API is separate from the Management API).
-- [ ] Privileged Access: resource units from the OPA API.
+- [x] Workflows: users and active flows; flows are read from System Log `workflows.user.*` events (lower bound: activated or run in the last 90 days). Still open: an exact flow inventory.
+- [ ] Least privilege: find a custom admin role that can see the Device Access apps, instead of Super Administrator.
+- [ ] Customer Identity API AM: verify the custom authorization server attribution (`requestUri`) on a tenant with such traffic; the test tenant had none.
+- [ ] Customer Identity Access Gateway: derive from app assignments (manual today).
+- [ ] Privileged Access: resource units from the OPA/ASA API. No public endpoint for consumed Resource Units confirmed yet: check the Okta Privileged Access developer docs (resource and server inventory endpoints, scopes, service-app support) and ask the product team.
 - [ ] OIG Access Governance: users covered by access requests or certification campaigns (Governance API).
 - [ ] Okta for AI Agents: registered agents / users.
 - [ ] NHI tokens: add on-behalf-of token exchanges (RFC 8693) to the client-credentials count.

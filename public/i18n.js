@@ -38,7 +38,11 @@
     'not set': ['non impostato', 'sin definir', 'non défini', 'nicht gesetzt'],
     'permanent': ['permanente', 'permanente', 'permanent', 'dauerhaft'],
     'Includes': ['Include', 'Incluye', 'Inclut', 'Enthält'],
-    'App limit': ['Limite app', 'Límite de apps', 'Limite d’apps', 'App-Limit'],
+    'Limit': ['Limite', 'Límite', 'Limite', 'Limit'],
+    'Not entitled': ['Non incluso nel contratto', 'Sin derecho contratado', 'Non souscrit', 'Nicht lizenziert'],
+    '{n} flows': ['{n} flow', '{n} flujos', '{n} flows', '{n} Flows'],
+    'Legacy SKUs': ['SKU legacy', 'SKU heredados', 'SKU historiques', 'Legacy-SKUs'],
+    'Covered by {name}': ['Coperto da {name}', 'Cubierto por {name}', 'Couvert par {name}', 'Abgedeckt durch {name}'],
     'Contract year (rolling)': ['Anno contrattuale (mobile)', 'Año de contrato (móvil)', 'Année contractuelle (glissante)', 'Vertragsjahr (rollierend)'],
     'already configured, duplicate skipped': ['già configurata, duplicato ignorato', 'ya configurada, duplicado omitido', 'déjà configurée, doublon ignoré', 'bereits konfiguriert, Duplikat übersprungen'],
     'Warning': ['Attenzione', 'Aviso', 'Avertissement', 'Warnung'],
@@ -309,6 +313,9 @@
   // Localized renderings of server alerts, keyed by alert code (params come from the API).
   const AL = {
     APP_LIMIT_EXCEEDED: { it: 'Alcuni utenti hanno più di {limit} applicazioni assegnate.', es: 'Algunos usuarios tienen más de {limit} aplicaciones asignadas.', fr: 'Certains utilisateurs ont plus de {limit} applications attribuées.', de: 'Einige Benutzer haben mehr als {limit} zugewiesene Anwendungen.' },
+    FLOW_LIMIT_EXCEEDED: { it: '{flows} workflow attivi superano il limite di {limit}.', es: '{flows} flujos activos superan el límite de {limit}.', fr: '{flows} workflows actifs dépassent la limite de {limit}.', de: '{flows} aktive Workflows überschreiten das Limit von {limit}.' },
+    MUST_MATCH: { it: 'La quantità deve coincidere con quella di {other}.', es: 'La cantidad debe coincidir con la de {other}.', fr: 'La quantité doit correspondre à celle de {other}.', de: 'Die Menge muss der von {other} entsprechen.' },
+    APP_COUNT_EXCEEDED: { it: '{apps} applicazioni in uso superano il limite di {limit}.', es: '{apps} aplicaciones en uso superan el límite de {limit}.', fr: '{apps} applications utilisées dépassent la limite de {limit}.', de: '{apps} genutzte Anwendungen überschreiten das Limit von {limit}.' },
     CAPPED_BY: { it: 'La quantità non può superare quella di {other}.', es: 'La cantidad no puede superar la de {other}.', fr: 'La quantité ne peut pas dépasser celle de {other}.', de: 'Die Menge darf die von {other} nicht überschreiten.' },
     TERM_NOT_STARTED: { it: 'Il periodo contrattuale inizia il {termStart}. Prima di tale data non viene conteggiato alcun dato.', es: 'El período del contrato comienza el {termStart}. No se cuentan datos antes de esa fecha.', fr: 'La période contractuelle commence le {termStart}. Aucune donnée n’est comptée avant cette date.', de: 'Die Vertragslaufzeit beginnt am {termStart}. Davor werden keine Daten gezählt.' },
     NO_DATA: { it: 'Per questo periodo contrattuale non sono ancora stati raccolti dati. Avvia una raccolta o attendi lo scheduler.', es: 'Aún no se han recopilado datos para este período del contrato. Ejecute una recopilación o espere al programador.', fr: 'Aucune donnée n’a encore été collectée pour cette période contractuelle. Lancez une collecte ou attendez le planificateur.', de: 'Für diese Vertragslaufzeit wurden noch keine Daten erfasst. Starten Sie eine Erfassung oder warten Sie auf den Scheduler.' },

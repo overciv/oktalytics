@@ -142,3 +142,35 @@ test('suites expand, duplicates are skipped, permanent term works, settings are 
   assert.ok(s.sections.length >= 4);
   assert.ok(!JSON.stringify(s).match(/secret|private/i) || !JSON.stringify(s).includes('local-dev'), 'no secrets');
 });
+
+test('AMFA covers MFA, legacy SKUs stay hidden, workflows count users and flows, API AM uses custom servers', async () => {
+  const start = new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10);
+  const put = (entitlements: any[]) => j('/api/entitlements', { method: 'PUT', body: JSON.stringify({ entitlements }) });
+  const usage = async () => new Map<string, any>((await j('/api/usage')).usage.map((x: any) => [x.sku.id, x]));
+
+  await put([
+    { sku_id: 'wic-amfa', quantity: 20 },
+    { sku_id: 'wic-ud', quantity: 500 },
+    { sku_id: 'wic-workflows', quantity: 400, app_limit: 50 },
+    { sku_id: 'oci-api-am', quantity: 10000, term_start: start, term_months: 12 },
+  ]);
+  let u = await usage();
+  assert.equal(u.get('wic-mfa').quantity, 20, 'MFA is entitled through Adaptive MFA');
+  assert.equal(u.get('wic-mfa').includedIn, 'Adaptive MFA (AMFA)');
+  for (const id of ['wic-api-am-legacy', 'oci-api-am-legacy', 'oci-one-app', 'oci-m2m']) assert.ok(!u.has(id), `${id} hidden unless configured`);
+  assert.equal(u.get('wic-workflows').quantity, 400, 'users stay configurable');
+  assert.ok(u.get('wic-workflows').current > 0);
+  assert.ok(u.get('wic-workflows').alerts.some((a: any) => a.code === 'MUST_MATCH'), 'must match Universal Directory');
+  assert.equal(u.get('wic-workflows-flows').current, 2, 'active flows seen in the System Log');
+  assert.equal(u.get('wic-workflows-flows').quantity, 50);
+  const users = (await j('/api/inventory')).inventory['users.licensed'].value;
+  const apiAm = u.get('oci-api-am').current;
+  assert.ok(apiAm > 0 && apiAm < users * 2, `only users of custom authorization servers (${apiAm})`);
+
+  await j('/api/manual-usage', { method: 'PUT', body: JSON.stringify({ sku_id: 'wic-workflows-flows', value: 60 }) });
+  await put([{ sku_id: 'wic-api-am-legacy', quantity: 10 }, { sku_id: 'wic-workflows', quantity: 400, app_limit: 50 }]);
+  u = await usage();
+  assert.equal(u.get('wic-api-am-legacy').quantity, 10);
+  assert.equal(u.get('wic-api-am-hi').coveredBy, 'API Access Management (Workforce, legacy)');
+  assert.ok(u.get('wic-workflows-flows').alerts.some((a: any) => a.code === 'FLOW_LIMIT_EXCEEDED'));
+});

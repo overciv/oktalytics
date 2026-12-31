@@ -2,6 +2,10 @@
 
 ## 3.0.0 (feat/platform-v2)
 
+- The service app now needs the **Super Administrator** role (Device Access apps are hidden from Read-only Administrator); its scopes stay read-only, and the setup script requests seven more for future metrics.
+- Adaptive MFA entitles MFA for the same quantity. Legacy SKUs have their own section in Entitlements and show in SKU usage only when configured.
+- Workflows track users and active flows separately. Customer Identity API Access Management is measured on non-default custom authorization servers; added its legacy-named SKU, Customer Identity Access Gateway and Core Enterprise Platform.
+- MFA enrollment and Device Access are measured from the API; only users in an Active status are counted in app assignments.
 - SKU catalog rework: removed Adaptive SSO, SSO 5/10 app variants, DynamicScale and the legacy O4AA per-connection SKUs; added Human Identity API AM, legacy API AM, NHI Authentication Tokens; Device Access and Access Gateway are now measured from the inventory.
 - Single Sign-On and Lifecycle Management carry an application limit (SSO unlimited/5/10, LCM unlimited/1 OIN app); a companion "applications" metric is tracked next to the user count.
 - Suites are bundles: choosing a suite adds all its components automatically (quantities, half OPA units, flows, app limits). All suites of the Product Subscription Reference Guide are built in (Starter, Starter with Adaptive MFA, Core Essentials, Essentials, Professional, Enterprise, Professional/Enterprise with Customer Identity B2C/B2B, Customer Identity B2C/B2B); the combined ones take a second quantity (Customer Identity aMAU). No prices anywhere.

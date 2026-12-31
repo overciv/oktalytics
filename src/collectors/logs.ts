@@ -7,7 +7,7 @@ import { hashId } from '../util/hash';
  * Event classification is ported from the original single-file app; aMAU and M2M were added.
  */
 
-export const MEMBER_KINDS = ['login', 'amau', 'fastpass_user', 'fastpass_device', 'biometric', 'mfa_abandon'] as const;
+export const MEMBER_KINDS = ['login', 'amau', 'fastpass_user', 'fastpass_device', 'biometric', 'mfa_abandon', 'apiam'] as const;
 export type MemberKind = (typeof MEMBER_KINDS)[number];
 
 export interface DayCounters {
@@ -42,7 +42,7 @@ export class DayAgg {
   counters = emptyCounters();
   members: Record<MemberKind, Set<string>> = {
     login: new Set(), amau: new Set(), fastpass_user: new Set(), fastpass_device: new Set(),
-    biometric: new Set(), mfa_abandon: new Set(),
+    biometric: new Set(), mfa_abandon: new Set(), apiam: new Set(),
   };
   events = new Map<string, number>(); // `${eventType}\u0000${outcome}` -> count
   // authnRequestId -> flow state (reset per DayAgg)
@@ -62,6 +62,9 @@ export class ScopeAgg {
 
 const AMAU_EVENTS = new Set(config.amauEventTypesOverride.length ? config.amauEventTypesOverride : AMAU_EVENT_TYPES);
 const M2M_EVENTS = new Set(['app.oauth2.token.grant.access_token', 'app.oauth2.as.token.grant.access_token']);
+
+/** Token events of custom authorization servers (API Access Management). */
+const API_AM_EVENTS = new Set(['app.oauth2.as.token.grant.access_token', 'app.oauth2.as.token.grant.refresh_token', 'app.oauth2.as.authorize.implicit.access_token']);
 
 function isFastPass(behaviors: any): boolean {
   if (!behaviors) return false;
@@ -118,6 +121,13 @@ export function processLogs(logs: any[], agg: ScopeAgg): void {
     // aMAU (OCI): distinct users with any of the qualifying authentication events (success only)
     if (!scoped && AMAU_EVENTS.has(eventType) && outcome === 'SUCCESS' && uh && actorIsUser && !isM2m) {
       d.members.amau.add(uh);
+    }
+
+    // API Access Management (Customer Identity): users behind tokens of custom authorization servers; the default one is not counted
+    if (!scoped && API_AM_EVENTS.has(eventType) && outcome === 'SUCCESS' && !isM2m) {
+      const server = /\/oauth2\/([^/?]+)\/v1\//.exec(String(debug.requestUri || ''))?.[1];
+      const user = actorIsUser ? userId : targets.find(t => t.type === 'User')?.id;
+      if (server && server !== 'default' && user) d.members.apiam.add(hashId(user));
     }
 
     // M2M tokens (client credentials)

@@ -28,18 +28,25 @@ test('a suite expands into its components with the right quantities', () => {
   assert.equal(get('wic-amfa').quantity, 1000);
   assert.equal(get('opa-resource-units').quantity, 500, 'half of the suite licenses');
   assert.equal(get('wic-ispm').quantity, 2);
-  assert.equal(get('wic-workflows').unlimited, true);
+  assert.equal(get('wic-workflows').quantity, 1000, 'workflow users follow the suite quantity');
+  assert.equal(get('wic-workflows').app_limit, null, 'maximum (unlimited) flows');
   assert.ok(eff.every(e => e.includedIn === 'Professional Suite'));
   assert.ok(!eff.some(e => e.sku_id === 'suite-professional'), 'suite itself is not a SKU row');
   assert.equal(get('wic-sso').app_limit, null, 'unlimited apps');
 });
 
-test('Enterprise suite adds API AM (legacy), Access Gateway and 100K tokens', () => {
+test('Enterprise suite adds Human Identity API AM, Access Gateway and 100K tokens', () => {
   const eff = expandEntitlements([ent('suite-enterprise', 500)], BUILTIN_SKUS);
-  assert.ok(eff.some(e => e.sku_id === 'wic-api-am-legacy' && e.quantity === 500));
+  assert.ok(eff.some(e => e.sku_id === 'wic-api-am-hi' && e.quantity === 500));
   assert.ok(eff.some(e => e.sku_id === 'wic-access-gateway'));
   assert.equal(eff.find(e => e.sku_id === 'oci-m2m')!.quantity, 100000);
   assert.equal(eff.find(e => e.sku_id === 'wic-ispm')!.quantity, 50);
+});
+
+test('legacy SKUs are flagged; Core Essentials limits workflows to 5 flows', () => {
+  assert.deepEqual(BUILTIN_SKUS.filter(s => s.legacy).map(s => s.id).sort(), ['oci-api-am-legacy', 'oci-m2m', 'oci-one-app', 'wic-api-am-legacy']);
+  const eff = expandEntitlements([ent('suite-core-essentials', 40)], BUILTIN_SKUS);
+  assert.equal(eff.find(e => e.sku_id === 'wic-workflows')!.app_limit, 5);
 });
 
 test('duplicates are skipped and reported', () => {

@@ -33,13 +33,14 @@ TypeScript (CommonJS) Express app under `src/`:
 - `collectors/` `logs.ts` pure aggregation, `inventory.ts` users/apps/auth servers, `run.ts` resumable per-UTC-day collection with a time budget and DB lock.
 - `store/metrics.ts` persistence and the legacy dashboard JSON contract.
 - `catalog/catalog.ts` SKU catalog incl. suites as bundles (Starter ... Enterprise, with Customer Identity B2C/B2B, Customer Identity suites; no prices). Optional git-ignored `config/local/catalog.extra.json` for customer-specific additions.
-- `usage/bundles.ts` suite expansion (components added automatically, `secondary` quantity = Customer Identity aMAU), dedupe and co-sale warnings. Suites are never measured themselves, only their components.
+- `usage/bundles.ts` suite expansion (components added automatically, `secondary` quantity = Customer Identity aMAU), dedupe and co-sale warnings. Suites are never measured themselves, only their components. SKU relations are catalog fields (`includes`, `coveredBy`, `legacy`, `mustMatch`, `companionOf`).
 - `usage/annual.ts` pure aMAU / projection engine; `usage/service.ts` per-SKU usage computation.
 - `public/` Settings page (`settings.html`, gear icon: read-only config + Reset & Re-collect), dashboard (`dashboard.html`), SKU usage (`skus.html`), configurator (`entitlements.html`). Shared: `theme.css` (design tokens, light/dark), `app.css` (components), `common.js` (header, tabs, formatting, `chartTheme()`), `fx.js` (count-up, sparklines, rings, heatmap; honors reduced motion), `theme.js` (auto/light/dark, `?theme=`), `i18n.js` (en/it/es/fr/de, `?lang=`).
 - `scripts/setup-okta.ts` one-off Okta provisioning (uses a temporary SSWS token; never print secrets).
 - `mock-okta/server.js` deterministic fake Okta for tests and demos; `mock-okta/management.js` in-memory Management API subset (apps, groups, grants, client roles) used by the setup script tests.
 
 Key invariants:
+- The Okta service app has the Super Administrator role (needed to see Device Access apps) with `*.read` scopes only; never add a manage scope.
 - Unique users are stored only as HMAC hashes (`HASH_SECRET`); never store Okta user IDs. Changing `HASH_SECRET` breaks historical distinct counts.
 - Collection is per UTC day and saved atomically; today is always re-collected.
 - Migrations are append-only. PGlite needs `db.exec()` for multi-statement scripts.

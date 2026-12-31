@@ -64,8 +64,8 @@ test('setup creates groups, apps, grants, role, keys and writes .env without lea
   assert.equal(login.settings.oauthClient.jwks.keys[0].kid, env.OKTA_PRIVATE_KEY_ID);
   assert.equal(svc.settings.oauthClient.jwks.keys[0].kid, env.OKTA_SERVICE_PRIVATE_KEY_ID);
   assert.ok(!('d' in login.settings.oauthClient.jwks.keys[0]), 'only the public key is sent');
-  assert.equal(mgmt().grants.get(svc.id).length, 5);
-  assert.equal(mgmt().roles.get(svc.id)[0].type, 'READ_ONLY_ADMIN');
+  assert.equal(mgmt().grants.get(svc.id).length, 14);
+  assert.equal(mgmt().roles.get(svc.id)[0].type, 'SUPER_ADMIN');
   assert.equal(env.AUTH_MODE, 'oidc');
   assert.equal(env.OKTA_ADMIN_GROUP, 'oktalytics-admins');
   assert.match(env.SESSION_SECRET, /^[0-9a-f]{64}$/);
@@ -85,7 +85,7 @@ test('re-running is idempotent (no duplicates, same client IDs and keys)', async
   assert.equal(after.OKTA_CLIENT_ID, before.OKTA_CLIENT_ID);
   assert.equal(after.OKTA_SERVICE_PRIVATE_KEY_ID, before.OKTA_SERVICE_PRIVATE_KEY_ID);
   assert.equal(after.SESSION_SECRET, before.SESSION_SECRET);
-  assert.equal(mgmt().grants.get(after.OKTA_SERVICE_CLIENT_ID).length, 5);
+  assert.equal(mgmt().grants.get(after.OKTA_SERVICE_CLIENT_ID).length, 14);
 });
 
 test('--remove-api-key blanks OKTA_API_KEY when present in .env', async () => {

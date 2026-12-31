@@ -9,7 +9,7 @@ All settings are environment variables (see `.env.sample`).
 | `DATABASE_SSL` | false | Enable SSL for Postgres |
 | `PGLITE_DIR` | empty | Persist PGlite to a directory (empty = in-memory) |
 | `AUTH_MODE` | oidc | `oidc` or `demo` (local only) |
-| `INVENTORY_ODA_APP_PATTERN` | `device.?access\|desktop.?(mfa\|password)` | Case-insensitive regex on the app name/label that identifies Okta Device Access apps (needs `INVENTORY_DEEP`). |
+| `INVENTORY_ODA_APP_PATTERN` | empty | Optional extra regex on the app name/label for Device Access apps (needs `INVENTORY_DEEP`). Device Access is detected by default from the OIN app names `desktop_logon` and `macos_platform_sso`. |
 | `INVENTORY_OAG_APP_PATTERN` | `access.?gateway\|\boag\b` | Same for Access Gateway apps. |
 | `DISABLE_LOGIN_LOCALHOST` | false | Skip dashboard login for local testing against a real tenant. Only honored when `APP_BASE_URL` is localhost/127.0.0.1, otherwise startup fails. Everyone who can reach the port sees the data. |
 | `DEMO_ROLE` | admin | `admin` or `viewer` in demo mode |
@@ -22,7 +22,7 @@ All settings are environment variables (see `.env.sample`).
 | `OKTA_CLIENT_ID`, `OKTA_PRIVATE_KEY(_PATH)`, `OKTA_PRIVATE_KEY_ID` | | Login OIDC app (private_key_jwt) |
 | `REDIRECT_URI`, `POST_LOGOUT_REDIRECT_URI` | derived | OIDC redirects |
 | `OKTA_SERVICE_CLIENT_ID`, `OKTA_SERVICE_PRIVATE_KEY(_PATH)`, `OKTA_SERVICE_PRIVATE_KEY_ID` | | Service app for the collector |
-| `OKTA_SERVICE_SCOPES` | logs/users/apps/authorizationServers read | Scopes requested |
+| `OKTA_SERVICE_SCOPES` | logs, users, apps, authorizationServers, factors, policies read (+ groups with `OKTA_ADMIN_GROUP`) | Scopes requested. When set it replaces the defaults: list every granted scope you need |
 | `OKTA_SERVICE_AUTH` | auto | `private_key_jwt` or `none` (mock only) |
 | `OKTA_APPS` | empty | JSON `[{"name","id"}]` for per-app scopes |
 | `SCHEDULER_ENABLED` | true | In-process cron |

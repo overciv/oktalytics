@@ -46,6 +46,7 @@ Two options, same result (details in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#okt
 
 - **Automated:** put `OKTA_ORG_URL` and a temporary `OKTA_API_KEY` in `.env` and run `npm run setup:okta`. It creates the login app, the collector service app, groups and keys, and fills `.env`. Revoke the API token afterwards.
 - **Manual (no API token):** `npm run setup:okta -- --keys-only` generates the keys; then follow the step-by-step Admin Console guide. `OKTA_API_KEY` is optional and only used by the script.
+- **Admin role:** the collector service app needs **Super Administrator**, otherwise the Okta Device Access apps are invisible to it. It only holds read scopes ([details](docs/DEPLOYMENT.md)).
 
 ## Docs
 
